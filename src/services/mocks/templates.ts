@@ -1,5 +1,86 @@
 import { Template } from '@/types/templates';
 
+/**
+ * Template da proposta comercial gerada ao concluir a "Fase de Proposta"
+ * do wizard de projetos. Reaproveita o mesmo EditorCanvas/engine de PDF
+ * do Painel de Relatórios (react-to-print).
+ */
+export const mockProposalTemplate: Template = {
+  id: 'temp-proposta-comercial',
+  name: 'Proposta Comercial Padrão',
+  lastEdited: 'Gerado automaticamente',
+  pages: [
+    {
+      id: 'page-1',
+      blocks: [
+        {
+          id: 'header-1',
+          type: 'header',
+          x: 32,
+          y: 32,
+          width: 730,
+          height: 80,
+        },
+        {
+          id: 'title-1',
+          type: 'text',
+          x: 32,
+          y: 130,
+          width: 730,
+          height: 50,
+          content: 'PROPOSTA COMERCIAL — INSPEÇÃO TERMOGRÁFICA',
+          style: { fontSize: '22px', fontWeight: '900', textAlign: 'center' }
+        },
+        {
+          id: 'info-cliente-1',
+          type: 'text',
+          x: 32,
+          y: 200,
+          width: 730,
+          height: 120,
+          content: 'DADOS DO PROJETO\nCliente: {{Cliente}}\nUsina/Complexo: {{Nome_Usina}}\nClassificação: {{Tipo_Ativo}}\nCapacidade Total: {{Capacidade_MWp}}\nData da Proposta: {{Data_Proposta}}',
+          style: { fontSize: '13px', textAlign: 'left', lineHeight: '1.8' }
+        },
+        {
+          id: 'escopo-1',
+          type: 'text',
+          x: 32,
+          y: 340,
+          width: 730,
+          height: 160,
+          content: 'ESCOPO DOS SERVIÇOS\nInspeção termográfica completa dos módulos fotovoltaicos via drone, com captura de imagens infravermelhas (IR) e visuais (RGB) sincronizadas, processamento por Inteligência Artificial para detecção de anomalias e classificação de severidade conforme norma IEC TS 62446-3, validação técnica por especialista e emissão de laudo/relatório executivo.',
+          style: { fontSize: '12px', textAlign: 'justify', lineHeight: '1.6' }
+        },
+        {
+          id: 'valor-1',
+          type: 'text',
+          x: 32,
+          y: 540,
+          width: 730,
+          height: 100,
+          content: 'INVESTIMENTO\nValor da Proposta: {{Valor_Proposta}}\nValidade da Proposta: 15 dias corridos a partir da data de emissão.',
+          style: { fontSize: '14px', fontWeight: 'bold', textAlign: 'left', lineHeight: '1.8' }
+        },
+        {
+          id: 'assinatura-1',
+          type: 'text',
+          x: 32,
+          y: 700,
+          width: 730,
+          height: 80,
+          content: '_______________________________________\nDe acordo, ' + '{{Cliente}}',
+          style: { fontSize: '12px', textAlign: 'left' }
+        }
+      ]
+    }
+  ],
+  theme: {
+    primaryColor: '#4f46e5',
+    secondaryColor: '#0f172a',
+    fontFamily: 'Inter'
+  }
+};
+
 export const mockTemplates: Template[] = [
   {
     id: 'temp-executivo-1',

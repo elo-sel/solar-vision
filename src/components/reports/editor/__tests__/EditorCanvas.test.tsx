@@ -230,8 +230,10 @@ describe('EditorCanvas - Modo de Visualização e Filtros', () => {
       />
     );
     
+    // A fonte é aplicada no wrapper do bloco de texto (pai do div que contém o conteúdo);
+    // o jsdom não herda font-family, então verificamos o elemento que de fato recebe o estilo.
     const textElement = screen.getByText('Test Font');
-    expect(textElement.closest('div')).toHaveStyle({ fontFamily: 'Roboto' });
+    expect(textElement.parentElement).toHaveStyle({ fontFamily: 'Roboto' });
   });
 
   it('deve renderizar a tabela sem overflow-auto quando o ajuste de altura ao conteúdo estiver ativo', () => {
