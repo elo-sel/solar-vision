@@ -4,7 +4,9 @@ import '@testing-library/jest-dom';
 import ConfiguracoesPage from '../page';
 
 // Mock do DashboardLayout
-jest.mock('@/components/layout/DashboardLayout', () => ({ children }: { children: React.ReactNode }) => <div>{children}</div>);
+jest.mock('@/components/layout/DashboardLayout', () => function MockDashboardLayout({ children }: { children: React.ReactNode }) {
+  return <div>{children}</div>;
+});
 
 // Mock do BrandContext
 jest.mock('@/contexts/BrandContext', () => ({

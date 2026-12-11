@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useCallback, useContext, useState, useSyncExternalStore } from 'react';
 
 type ViewMode = 'operator' | 'client';
 
@@ -15,44 +15,57 @@ interface UIContextType {
 
 const UIContext = createContext<UIContextType | undefined>(undefined);
 
-export const UIProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [viewMode, setViewModeState] = useState<ViewMode>('operator');
-  const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [isInitialized, setIsInitialized] = useState(false);
+const VIEW_MODE_STORAGE_KEY = 'solarvision-viewmode';
+const DEFAULT_VIEW_MODE: ViewMode = 'operator';
 
-  // Carregar do localStorage na montagem do componente
-  useEffect(() => {
-    const savedMode = localStorage.getItem('solarvision-viewmode');
-    if (savedMode === 'client' || savedMode === 'operator') {
-      setViewModeState(savedMode);
-    }
-    setIsInitialized(true);
+// --- Store externo do modo de visualização (localStorage) ---
+// useSyncExternalStore evita setState dentro de effect e a divergência de hidratação:
+// no servidor (e na hidratação) vale o padrão 'operator'; no navegador, o valor salvo.
+const viewModeListeners = new Set<() => void>();
+
+const readViewMode = (): ViewMode => {
+  const saved = localStorage.getItem(VIEW_MODE_STORAGE_KEY);
+  return saved === 'client' || saved === 'operator' ? saved : DEFAULT_VIEW_MODE;
+};
+
+const readServerViewMode = (): ViewMode => DEFAULT_VIEW_MODE;
+
+const subscribeViewMode = (listener: () => void): (() => void) => {
+  viewModeListeners.add(listener);
+  // 'storage' dispara quando outra aba altera o modo
+  window.addEventListener('storage', listener);
+  return () => {
+    viewModeListeners.delete(listener);
+    window.removeEventListener('storage', listener);
+  };
+};
+
+const writeViewMode = (mode: ViewMode): void => {
+  localStorage.setItem(VIEW_MODE_STORAGE_KEY, mode);
+  viewModeListeners.forEach((listener) => listener());
+};
+
+export const UIProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const viewMode = useSyncExternalStore(subscribeViewMode, readViewMode, readServerViewMode);
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+
+  // Fecha o menu ao mudar de modo para evitar Sidebar aberta sobrepondo
+  const setViewMode = useCallback((mode: ViewMode): void => {
+    writeViewMode(mode);
+    setIsMenuOpen(false);
   }, []);
 
-  // Persistir no localStorage quando o modo mudar
-  useEffect(() => {
-    if (isInitialized) {
-      localStorage.setItem('solarvision-viewmode', viewMode);
-    }
-  }, [viewMode, isInitialized]);
-
-  // Fechar o menu ao mudar de modo para evitar Sidebar aberta sobrepondo
-  useEffect(() => {
-    setIsMenuOpen(false);
-  }, [viewMode]);
-
-  const setViewMode = (mode: ViewMode) => setViewModeState(mode);
-  const toggleViewMode = () => setViewModeState(prev => prev === 'operator' ? 'client' : 'operator');
-  const toggleMenu = () => setIsMenuOpen(prev => !prev);
+  const toggleViewMode = (): void => setViewMode(readViewMode() === 'operator' ? 'client' : 'operator');
+  const toggleMenu = (): void => setIsMenuOpen(prev => !prev);
 
   return (
-    <UIContext.Provider value={{ 
-      viewMode, 
-      setViewMode, 
-      toggleViewMode, 
-      isMenuOpen, 
-      setIsMenuOpen, 
-      toggleMenu 
+    <UIContext.Provider value={{
+      viewMode,
+      setViewMode,
+      toggleViewMode,
+      isMenuOpen,
+      setIsMenuOpen,
+      toggleMenu
     }}>
       {children}
     </UIContext.Provider>
