@@ -5,57 +5,14 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import { useBrand } from '@/contexts/BrandContext';
 import { History, Search, Activity, AlertTriangle, ShieldAlert, BadgeCheck, FileText, Cpu } from 'lucide-react';
 import Link from 'next/link';
-import { getStoredInspections } from '@/utils/storage';
+import { inspectionService, Inspection } from '@/services/inspectionService';
+import { anomalyService } from '@/services/anomalyService';
 
-interface HistoryRecord {
-  id: string;
-  date: string;
-  unitName: string;
-  healthScore: number;
-  status: 'Concluída' | 'Em Processamento' | 'Aguardando Análise' | 'Validação Técnica';
-  criticalAnomalies: number;
-  totalAnomalies: number;
+interface InspectionAnomalyStats {
+  total: number;
+  critical: number;
+  pending: number;
 }
-
-// MOCKS GLOBAIS DE HISTÓRICO
-const mockHistory: HistoryRecord[] = [
-  {
-    id: 'H-001',
-    date: '15 de Março, 2026',
-    unitName: 'UFV Alpha - Setor Norte',
-    healthScore: 98.4,
-    status: 'Concluída',
-    criticalAnomalies: 2,
-    totalAnomalies: 12
-  },
-  {
-    id: 'H-002',
-    date: '10 de Março, 2026',
-    unitName: 'UFV Beta - Leste Central',
-    healthScore: 71.5,
-    status: 'Concluída',
-    criticalAnomalies: 15,
-    totalAnomalies: 45
-  },
-  {
-    id: 'H-003',
-    date: '05 de Março, 2026',
-    unitName: 'UFV Gamma - Perímetro 1',
-    healthScore: 42.0,
-    status: 'Aguardando Análise',
-    criticalAnomalies: 0,
-    totalAnomalies: 0
-  },
-  {
-    id: 'H-004',
-    date: '28 de Fevereiro, 2026',
-    unitName: 'UFV Alpha - Setor Sul',
-    healthScore: 99.8,
-    status: 'Concluída',
-    criticalAnomalies: 0,
-    totalAnomalies: 1
-  }
-];
 
 export default function HistoricoPage() {
   const { brand } = useBrand();
@@ -63,29 +20,53 @@ export default function HistoricoPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('Todas');
 
-  const [storedRecords, setStoredRecords] = useState<any[]>([]);
-  const [dynamicOverrides, setDynamicOverrides] = useState<Record<string, string>>({});
+  const [records, setRecords] = useState<Inspection[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [anomalyStats, setAnomalyStats] = useState<Record<string, InspectionAnomalyStats>>({});
 
   useEffect(() => {
-    setStoredRecords(getStoredInspections());
+    const fetchHistory = async () => {
+      try {
+        const data = await inspectionService.listInspections();
+        setRecords(data);
+      } catch (error) {
+        console.error('Erro ao carregar histórico:', error);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchHistory();
   }, []);
 
-  const simulateAnalysis = (id: string) => {
-    setDynamicOverrides(prev => ({ ...prev, [id]: 'Em Processamento' }));
-    setTimeout(() => {
-       setDynamicOverrides(prev => ({ ...prev, [id]: 'Validação Técnica' }));
-    }, 3000);
-  };
+  // O back-end nunca marca uma inspeção como 'Concluída' automaticamente
+  // (só existe um único PATCH manual de status) e não expõe contagem de
+  // anomalias por inspeção — por isso calculamos aqui, a partir das
+  // anomalias reais de cada projeto, se a inspeção já foi 100% validada
+  // pelo técnico (nenhuma anomalia com status 'Pendente').
+  useEffect(() => {
+    const projectIds = Array.from(new Set(
+      records.map(r => r.projectId || r.unitId).filter((v): v is string => !!v)
+    ));
+    if (projectIds.length === 0) return;
 
-  // Merge Mocks com LocalStorage para a demo
-  const allRecords = React.useMemo(() => {
-    const rawData = [...storedRecords, ...mockHistory.filter(h => !storedRecords.find(s => s.id === h.id))];
-    // Override local behavior
-    return rawData.map(r => ({ ...r, status: dynamicOverrides[r.id] || r.status }));
-  }, [storedRecords, dynamicOverrides]);
+    Promise.all(projectIds.map(pid => anomalyService.getAnomaliesByProject(pid)))
+      .then(results => {
+        const stats: Record<string, InspectionAnomalyStats> = {};
+        results.flat().forEach(anomaly => {
+          if (!anomaly.inspectionId) return;
+          const current = stats[anomaly.inspectionId] || { total: 0, critical: 0, pending: 0 };
+          current.total += 1;
+          if (anomaly.severity === 'Crítico') current.critical += 1;
+          if (anomaly.status === 'Pendente') current.pending += 1;
+          stats[anomaly.inspectionId] = current;
+        });
+        setAnomalyStats(stats);
+      })
+      .catch(error => console.error('Erro ao carregar estatísticas de anomalias:', error));
+  }, [records]);
 
   // Lógica Reativa de Filtragem Combinada
-  const filteredRecords = allRecords.filter(record => {
+  const filteredRecords = records.filter(record => {
     const matchSearch = record.unitName.toLowerCase().includes(searchTerm.toLowerCase());
     const matchStatus = statusFilter === 'Todas' || record.status === statusFilter;
     return matchSearch && matchStatus;
@@ -125,7 +106,7 @@ export default function HistoricoPage() {
           <div className="w-full md:w-64">
             <select
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as any)}
+              onChange={(e) => setStatusFilter(e.target.value)}
               className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-700 focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all font-medium appearance-none cursor-pointer"
             >
               <option value="Todas">Status: Todas</option>
@@ -146,7 +127,7 @@ export default function HistoricoPage() {
                 <Search size={32} />
               </div>
               <h3 className="text-xl font-bold text-slate-700">Sem resultados!</h3>
-              <p className="text-slate-500 mt-2">Nenhuma inspeção encontrada para este termo em '{statusFilter}'.</p>
+              <p className="text-slate-500 mt-2">Nenhuma inspeção encontrada para este termo em &apos;{statusFilter}&apos;.</p>
               <button
                 onClick={() => { setSearchTerm(''); setStatusFilter('Todas'); }}
                 className="mt-6 px-6 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-lg transition-colors text-sm uppercase tracking-wider"
@@ -157,12 +138,24 @@ export default function HistoricoPage() {
           ) : (
             <div className="relative pl-8 md:pl-12 space-y-8 pb-12 before:absolute before:inset-0 before:ml-[5px] md:before:ml-[21px] before:-translate-x-px md:before:mx-auto md:before:translate-x-0 before:h-full before:w-1 before:bg-gradient-to-b before:from-slate-200 before:to-transparent">
 
-              {filteredRecords.map((record, index) => (
+              {filteredRecords.map((record, index) => {
+                // O back-end nunca seta 'Concluída' sozinho e não tem conceito de
+                // "Aguardando Análise" — derivamos os dois a partir das anomalias
+                // reais já detectadas para essa inspeção (ver useEffect acima).
+                const stats = anomalyStats[record.id];
+                const projectId = record.projectId || record.unitId;
+                const isFullyValidated = record.status === 'Em Processamento' && !!stats && stats.total > 0 && stats.pending === 0;
+                const isAwaitingAnalysis = record.status === 'Em Processamento' && !!stats && stats.total > 0 && stats.pending > 0;
+                const isConcluded = record.status === 'Concluída' || isFullyValidated;
+                const isStillProcessing = record.status === 'Em Processamento' && !isAwaitingAnalysis && !isFullyValidated;
+                const displayStatusLabel = isConcluded ? 'Concluída' : isAwaitingAnalysis ? 'Aguardando Análise Técnica' : record.status;
+
+                return (
                 <div key={record.id} className="relative flex items-center justify-center animate-in fade-in slide-in-from-bottom-8 duration-700" style={{ animationDelay: `${index * 150}ms`, animationFillMode: 'both' }}>
 
                   {/* ANCORA DA TIMELINE (DOT CIRCULAR) */}
-                  <div className={`absolute left-[-31px] md:left-[-47px] mt-1.5 w-4 h-4 rounded-full border-4 border-white shadow-sm ring-2 ring-slate-200 ${record.status === 'Concluída' ? 'bg-indigo-500' : 'bg-amber-500 animate-pulse'}`}
-                    style={{ backgroundColor: record.status === 'Concluída' ? brand.primaryColor : '#f59e0b', borderColor: '#fff' }}
+                  <div className={`absolute left-[-31px] md:left-[-47px] mt-1.5 w-4 h-4 rounded-full border-4 border-white shadow-sm ring-2 ring-slate-200 ${isConcluded ? 'bg-indigo-500' : 'bg-amber-500 animate-pulse'}`}
+                    style={{ backgroundColor: isConcluded ? brand.primaryColor : '#f59e0b', borderColor: '#fff' }}
                   />
                   {/* CARD DA INSPEÇÃO */}
                   <div className="bg-white p-6 md:p-8 rounded-3xl border border-slate-200 shadow-sm w-full hover:shadow-lg transition-all hover:-translate-y-1 group">
@@ -177,15 +170,15 @@ export default function HistoricoPage() {
                         </div>
 
                         <div className="flex flex-wrap items-center gap-3">
-                          <span className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-2 ${record.status === 'Concluída' ? 'bg-indigo-50 text-indigo-700' : record.status === 'Em Processamento' ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-500'}`}>
-                            {record.status === 'Concluída' ? <BadgeCheck size={14} /> : <Activity size={14} className={record.status === 'Em Processamento' ? 'animate-pulse' : ''} />}
-                            {record.status}
+                          <span className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-2 ${isConcluded ? 'bg-indigo-50 text-indigo-700' : (isAwaitingAnalysis || isStillProcessing) ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-500'}`}>
+                            {isConcluded ? <BadgeCheck size={14} /> : <Activity size={14} className={(isAwaitingAnalysis || isStillProcessing) ? 'animate-pulse' : ''} />}
+                            {displayStatusLabel}
                           </span>
 
-                          {record.status === 'Concluída' && (
-                            <span className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-2 ${record.criticalAnomalies > 0 ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'}`}>
-                              {record.criticalAnomalies > 0 ? <AlertTriangle size={14} /> : <ShieldAlert size={14} className="text-emerald-500" rotate={180} />}
-                              {record.criticalAnomalies > 0 ? `${record.criticalAnomalies} Falhas Críticas` : 'Nenhuma Falha Crítica, Zero Risco'}
+                          {isConcluded && (
+                            <span className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-2 ${(stats?.critical || 0) > 0 ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'}`}>
+                              {(stats?.critical || 0) > 0 ? <AlertTriangle size={14} /> : <ShieldAlert size={14} className="text-emerald-500" rotate={180} />}
+                              {(stats?.critical || 0) > 0 ? `${stats?.critical} Falhas Críticas` : 'Nenhuma Falha Crítica, Zero Risco'}
                             </span>
                           )}
                         </div>
@@ -194,16 +187,19 @@ export default function HistoricoPage() {
                       {/* AREA DO SCORE E AÇÃO EXECUTIVA */}
                       <div className="flex flex-row md:flex-col items-center justify-between md:items-end gap-4 min-w-[160px] border-t md:border-t-0 md:border-l border-slate-100 pt-4 md:pt-0 md:pl-6">
 
-                        {record.status === 'Concluída' ? (
+                        {isConcluded ? (
                           <div className="text-center md:text-right">
-                            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Índice Operacional</p>
+                            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Validação Técnica</p>
                             <div className="flex items-baseline justify-center md:justify-end gap-1">
-                              <span className={`text-3xl font-black tracking-tighter ${record.healthScore > 90 ? 'text-emerald-500' : record.healthScore > 70 ? 'text-amber-500' : 'text-red-500'}`}>
-                                {record.healthScore.toFixed(1)}
-                              </span>
+                              <span className="text-3xl font-black tracking-tighter text-emerald-500">100</span>
                               <span className="text-sm font-bold text-slate-400">%</span>
                             </div>
-                            <p className="text-xs font-medium text-slate-500 mt-1">{record.totalAnomalies} Anomalias Totais</p>
+                            <p className="text-xs font-medium text-slate-500 mt-1">{(stats?.total || 0)} Anomalias Totais</p>
+                          </div>
+                        ) : isAwaitingAnalysis ? (
+                          <div className="text-center md:text-right">
+                            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">IA Já Analisou</p>
+                            <p className="text-xs font-medium text-slate-500">{stats?.total} anomalia(s) detectada(s)</p>
                           </div>
                         ) : (
                           <div className="text-center md:text-right">
@@ -212,32 +208,25 @@ export default function HistoricoPage() {
                           </div>
                         )}
 
-                        {record.status === 'Concluída' && (
-                          <Link href={`/dashboard/relatorios?id=${record.id}`} className="w-full justify-center md:w-auto px-4 py-2 border-2 border-slate-200 hover:border-primary text-slate-600 hover:text-primary transition-colors rounded-xl text-xs font-bold uppercase tracking-widest flex items-center">
+                        {isConcluded && (
+                          <Link href={`/dashboard/historico/${record.id}`} className="w-full justify-center md:w-auto px-4 py-2 border-2 border-slate-200 hover:border-primary text-slate-600 hover:text-primary transition-colors rounded-xl text-xs font-bold uppercase tracking-widest flex items-center">
                             <FileText size={14} className="mr-2" />
                             Resumo
                           </Link>
                         )}
-                        
-                        {record.status === 'Aguardando Análise' && (
-                          <button onClick={() => simulateAnalysis(record.id)} className="w-full justify-center md:w-auto px-4 py-2 bg-blue-600 text-white shadow-lg transition-colors rounded-xl text-xs font-bold uppercase tracking-widest flex items-center hover:bg-blue-700">
-                             <Cpu size={14} className="mr-2" />
-                             Iniciar Análise
-                          </button>
+
+                        {isAwaitingAnalysis && projectId && (
+                          <Link href={`/dashboard/diagnostico?plantId=${projectId}`} className="w-full justify-center md:w-auto px-4 py-2 bg-indigo-600 text-white shadow-lg hover:bg-indigo-700 transition-colors rounded-xl text-xs font-bold uppercase tracking-widest flex items-center animate-in zoom-in">
+                            <Cpu size={14} className="mr-2" />
+                            Iniciar Análise
+                          </Link>
                         )}
 
-                        {record.status === 'Em Processamento' && (
+                        {isStillProcessing && (
                           <div className="w-full justify-center md:w-auto px-4 py-2 bg-amber-50 text-amber-600 border border-amber-200 rounded-xl text-xs font-bold uppercase tracking-widest flex items-center cursor-not-allowed opacity-80">
                              <Activity size={14} className="mr-2 animate-spin" />
                              Em Processamento
                           </div>
-                        )}
-
-                        {record.status === 'Validação Técnica' && (
-                          <Link href={`/dashboard/diagnostico?id=${record.id}`} className="w-full justify-center md:w-auto px-4 py-2 bg-indigo-600 text-white shadow-lg hover:bg-indigo-700 transition-colors rounded-xl text-xs font-bold uppercase tracking-widest flex items-center animate-in zoom-in">
-                            <ShieldAlert size={14} className="mr-2" />
-                            Revisar no Diagnóstico Técnico
-                          </Link>
                         )}
 
                       </div>
@@ -246,7 +235,8 @@ export default function HistoricoPage() {
                   </div>
 
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
 

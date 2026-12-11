@@ -16,7 +16,8 @@ const mockTotalModules = 1000;
 
 describe('Componente DashboardStats (Ciclo 10)', () => {
   it('deve calcular corretamente a "Saúde da Usina" com base nos dados', () => {
-    // Calculo: (1000 - 3 anomalias) / 1000 * 100 = 99.7%
+    // Só anomalias ATIVAS (Pendente/Em Análise) penalizam a saúde; as resolvidas não.
+    // Cálculo: 100 - (2 ativas / 1000 módulos * 100) = 99.8%
     render(
       <BrandProvider>
         <DashboardStats anomalies={mockAnomalies} totalModules={mockTotalModules} />
@@ -24,8 +25,31 @@ describe('Componente DashboardStats (Ciclo 10)', () => {
     );
 
     // Seleciona o KPI específico
-    const healthStat = screen.getByText('99.7%');
+    const healthStat = screen.getByText('99.8%');
     expect(healthStat).toBeInTheDocument();
+  });
+
+  it('não deve penalizar a saúde da usina por anomalias já resolvidas', () => {
+    const allResolved: Anomaly[] = mockAnomalies.map(a => ({ ...a, status: 'Resolvido' }));
+
+    render(
+      <BrandProvider>
+        <DashboardStats anomalies={allResolved} totalModules={mockTotalModules} />
+      </BrandProvider>
+    );
+
+    expect(screen.getByText('100.0%')).toBeInTheDocument();
+    expect(screen.getByTestId('active-anomalies-count')).toHaveTextContent('0');
+  });
+
+  it('deve exibir 0.0% de saúde quando a usina não tem módulos cadastrados', () => {
+    render(
+      <BrandProvider>
+        <DashboardStats anomalies={mockAnomalies} totalModules={0} />
+      </BrandProvider>
+    );
+
+    expect(screen.getByText('0.0%')).toBeInTheDocument();
   });
 
   it('deve renderizar a quantidade correta de anomalias ativas (não resolvidas)', () => {

@@ -8,24 +8,34 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ProjectStatus, SolarPlant } from '@/types/plants';
 import { saveInspection, InspectionRecord } from '@/utils/storage';
+import { projectService } from '@/services/projectService';
+import { inspectionService } from '@/services/inspectionService';
 
 type Step = 'setup' | 'processing' | 'success';
 
-// mock de dados refletindo o novo Schema
-const MOCK_PLANTS: SolarPlant[] = [
-  { id: 'p1', name: 'UFV Alpha', type: 'UFV', capacityKWp: 5.2, location: '', status: ProjectStatus.FASE_RELATORIO, createdAt: '', updatedAt: '' },
-  {
-    id: 'p2', name: 'Complexo Pirapora', type: 'COMPLEXO', capacityKWp: 15.0, location: '', status: ProjectStatus.FASE_RELATORIO, createdAt: '', updatedAt: '',
-    subUnits: [
-      { id: 'p2_sub1', name: 'UFV Pirapora I', capacityKWp: 5.0, type: 'UFV', location: '', status: ProjectStatus.FASE_RELATORIO, createdAt: '', updatedAt: '' },
-      { id: 'p2_sub2', name: 'UFV Pirapora II', capacityKWp: 10.0, type: 'UFV', location: '', status: ProjectStatus.FASE_RELATORIO, createdAt: '', updatedAt: '' }
-    ]
-  }
-];
+
 
 export default function NovaInspecaoPage() {
   const { brand } = useBrand();
   const router = useRouter();
+
+  const [plants, setPlants] = useState<SolarPlant[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  // Carregar usinas reais
+  useEffect(() => {
+    const fetchPlants = async () => {
+      try {
+        const data = await projectService.listProjects();
+        setPlants(data);
+      } catch (error) {
+        console.error('Erro ao carregar usinas:', error);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchPlants();
+  }, []);
 
   // Controle de Abas
   const [step, setStep] = useState<Step>('setup');
@@ -54,7 +64,7 @@ export default function NovaInspecaoPage() {
   const [standards, setStandards] = useState('ABNT NBR 15572 / ASTM E1213');
 
   // Selected Plant Obj
-  const selectedPlant = MOCK_PLANTS.find(p => p.id === selectedPlantId);
+  const selectedPlant = plants.find(p => p.id === selectedPlantId);
   const isComplex = selectedPlant?.type === 'COMPLEXO';
 
   // Controle do Upload Simulado
@@ -90,28 +100,44 @@ export default function NovaInspecaoPage() {
     setOperationScope('ALL');
   }, [selectedPlantId]);
 
-  const handleStartProcessing = (e: React.FormEvent) => {
+
+
+  const handleStartProcessing = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedPlantId || !inspector || !date) return;
 
-    // REGISTRO NO LOCAL STORAGE
-    const newInspection: InspectionRecord = {
-      id: `H-NEW-${Math.floor(Math.random() * 1000)}`,
-      unitId: selectedPlantId,
-      unitName: selectedPlant?.name || 'Usina desconhecida',
-      date: new Date(date).toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' }),
-      inspector: inspector,
-      status: 'Aguardando Upload',
-      timestamp: Date.now(),
-      technicalData: {
-        envTemp, envWind, envClouds, envIrradiance,
-        cameraModel, cameraResolution, droneModel, calibrationValidUntil, emissivity, reflectedTemp,
-        technique, viewAngle, standards
-      }
-    };
+    // REGISTRO NO BACK-END REAL
+    try {
+      const newInspection: Pick<
+        InspectionRecord,
+        'unitId' | 'unitName' | 'date' | 'inspector' | 'status' | 'technicalData'
+      > = {
+        unitId: selectedPlantId,
+        unitName: selectedPlant?.name || 'Usina desconhecida',
+        date: date, // Envia a data bruta para o back
+        inspector: inspector,
+        status: 'Aguardando Upload',
+        technicalData: {
+          envTemp, envWind, envClouds, envIrradiance,
+          cameraModel, cameraResolution, droneModel, calibrationValidUntil, emissivity, reflectedTemp,
+          technique, viewAngle, standards
+        }
+      };
 
-    saveInspection(newInspection);
-    setStep('processing');
+      await inspectionService.createInspection(newInspection);
+      
+      // Legado: Mantém o storage local para compatibilidade temporária
+      saveInspection({
+        ...newInspection,
+        id: `H-NEW-${Math.floor(Math.random() * 1000)}`,
+        timestamp: Date.now(),
+        date: new Date(date).toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' }),
+      });
+
+      setStep('processing');
+    } catch (error) {
+      console.error('Erro ao registrar inspeção no back-end:', error);
+    }
   };
 
   const getTargetCapacity = () => {
@@ -151,8 +177,8 @@ export default function NovaInspecaoPage() {
                     value={selectedPlantId} onChange={(e) => setSelectedPlantId(e.target.value)}
                     className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-700 focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all font-medium appearance-none cursor-pointer"
                   >
-                    <option value="" disabled>Selecione um ativo da base...</option>
-                    {MOCK_PLANTS.map(p => (
+                    <option value="" disabled>{loading ? 'Carregando usinas...' : 'Selecione um ativo da base...'}</option>
+                    {plants.map(p => (
                       <option key={p.id} value={p.id}>{p.name} ({p.type})</option>
                     ))}
                   </select>
