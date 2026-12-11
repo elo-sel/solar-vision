@@ -45,8 +45,9 @@ describe('DashboardLayout Component', () => {
       </DashboardLayout>
     );
     
-    // O div interior (DashboardLayoutContent) deve ser flex
-    const flexContainer = container.querySelector('.flex.min-h-screen');
+    // O div interior (DashboardLayoutContent) é flex com altura fixa da tela e scroll interno
+    // no <main> (h-screen + overflow-hidden), em vez de crescer com o conteúdo (min-h-screen)
+    const flexContainer = container.querySelector('.flex.h-screen.overflow-hidden');
     expect(flexContainer).toBeInTheDocument();
     expect(flexContainer).toHaveClass('bg-[#F8FAFC]');
   });

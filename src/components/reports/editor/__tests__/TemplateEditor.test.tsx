@@ -3,7 +3,6 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import TemplateEditor from '../TemplateEditor';
 import { Template } from '@/types/templates';
-import { BrandProvider } from '@/contexts/BrandContext';
 
 const mockTemplate: Template = {
   id: 'temp-1',
@@ -14,12 +13,6 @@ const mockTemplate: Template = {
     { id: 'page-2', blocks: [] }
   ],
   theme: { primaryColor: '#000000', secondaryColor: '#ffffff', fontFamily: 'Inter' }
-};
-
-// Wrapper para o BrandContext
-const renderWithBrand = (ui: React.ReactElement, brandValue: any) => {
-  // Mock direto do Provider se necessário, ou usar o real com valores
-  return render(ui); 
 };
 
 describe('TemplateEditor - Novas Funcionalidades', () => {

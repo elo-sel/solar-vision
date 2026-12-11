@@ -2,22 +2,39 @@
 
 import React, { useState, useCallback, useEffect } from 'react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import Link from 'next/link';
 import { useBrand } from '@/contexts/BrandContext';
 import { useUI } from '@/hooks/useUI';
 import {
    CheckCircle2, ChevronRight, ChevronLeft, FileText, Package, Truck, BarChart3, Layers,
-   Cpu, Award, UploadCloud, FileImage, Lock, Plus, Trash2, CalendarDays, Factory
+   Cpu, Award, FileImage, Lock, Plus, Trash2, CalendarDays, Factory
 } from 'lucide-react';
-import { ProjectStatus, AssetType } from '@/types/plants';
+import { ProjectStatus, AssetType, SolarPlant } from '@/types/plants';
 import { getStoredProjects, saveProjectFlow, SolarProjectFlow } from '@/utils/storage';
+import { projectService } from '@/services/projectService';
+import { LayoutExtractionResult } from '@/types/backend';
+import ProposalGenerator from '@/components/plants/ProposalGenerator';
+import LayoutUploadDropzone from '@/components/plants/LayoutUploadDropzone';
 
-function getFlowRoute(stepIndex: number, plantId: string): string | null {
+/**
+ * A partir da etapa 4 (Planejamento de Execução), o lifecycle deixa de ser
+ * conduzido pelo wizard e passa a ser automático, disparado pelas telas
+ * operacionais reais. Esses links levam o operador direto para a tela
+ * responsável pela etapa atual do projeto.
+ */
+function getFlowLinks(stepIndex: number, projectId: string): { href: string; label: string }[] {
    switch (stepIndex) {
       case 4:
-      case 5: return `/dashboard/nova-inspecao?plantId=${plantId}`;
-      case 6: return `/dashboard/diagnostico?plantId=${plantId}`;
-      case 7: return `/dashboard/relatorios?plantId=${plantId}`;
-      default: return null;
+      case 5: return [{ href: '/dashboard/nova-inspecao', label: 'Nova Inspeção' }];
+      case 6: return [
+         { href: '/dashboard/upload', label: 'Upload de Dados' },
+         // O Diagnóstico só carrega anomalias com plantId na URL (sem seletor pré-selecionado)
+         { href: `/dashboard/diagnostico?plantId=${projectId}`, label: 'Diagnóstico Técnico' },
+      ];
+      // O Painel de Relatórios só carrega os dados reais com plantId na URL (mesmo padrão do Diagnóstico)
+      case 7: return [{ href: `/dashboard/relatorios?plantId=${projectId}`, label: 'Painel de Relatórios' }];
+      case 8: return [{ href: '/dashboard/historico', label: 'Histórico de Inspeções' }];
+      default: return [];
    }
 }
 
@@ -43,6 +60,9 @@ interface SubUnit {
    moduleCount?: string;
    stringCount?: string;
    inverterModel?: string;
+   layoutFileName?: string;
+   layoutFileCloudinaryUrl?: string;
+   extractionError?: string;
 }
 
 interface FormData {
@@ -98,9 +118,10 @@ interface StepFormProps {
    brand: { primaryColor: string };
    onStartProcessing: () => void;
    viewMode: string;
+   projectId: string | null;
 }
 
-function StepFormContent({ stepIndex, form, setForm, brand, onStartProcessing, viewMode }: StepFormProps) {
+function StepFormContent({ stepIndex, form, setForm, brand, onStartProcessing, viewMode, projectId }: StepFormProps) {
    const field = useCallback(<K extends keyof FormData>(key: K, value: FormData[K]) => setForm(f => ({ ...f, [key]: value })), [setForm]);
    const inputCls = "w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-700 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all font-medium text-sm placeholder:text-slate-400";
    const labelCls = "block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2";
@@ -153,28 +174,26 @@ function StepFormContent({ stepIndex, form, setForm, brand, onStartProcessing, v
    }
 
    if (stepIndex === 1) {
+      const handleLayoutExtracted = (result: LayoutExtractionResult, fileName: string) => {
+         const { extracted, layoutFileCloudinaryUrl, extractionError } = result;
+         const newUfv: SubUnit = {
+            id: `ufv-${Date.now()}`,
+            name: extracted?.name || (form.assetType === 'UFV' && form.subUnits.length === 0 ? form.plantName : `Nome da UFV ${form.subUnits.length + 1}`),
+            capacity: extracted?.capacity || '',
+            moduleCount: extracted?.moduleCount || '',
+            stringCount: extracted?.stringCount || '',
+            inverterModel: extracted?.inverterModel || '',
+            layoutUploaded: true,
+            layoutFileName: fileName,
+            layoutFileCloudinaryUrl,
+            extractionError,
+         };
+         setForm({ ...form, subUnits: [...form.subUnits, newUfv], layoutUploaded: true });
+      };
+
       return (
          <div className="space-y-6 text-left max-w-3xl">
-            <div className="border-2 border-dashed border-slate-300 rounded-3xl p-10 flex flex-col items-center justify-center bg-slate-50 relative group transition-colors hover:border-indigo-400 hover:bg-indigo-50/30">
-               <UploadCloud size={40} className="text-slate-400 mb-4 group-hover:text-indigo-500 transition-colors" />
-               <p className="text-slate-600 font-bold mb-1">Upload Baseado em Arquivos de Layout</p>
-               <p className="text-xs text-slate-400 mb-6 text-center max-w-sm">Para cada PDF/DWG enviado, o sistema derivará uma estrutura técnica (UFV) para leitura.</p>
-
-               <button type="button" onClick={() => {
-                  const newUfv: SubUnit = {
-                     id: `ufv-${Date.now()}`,
-                     name: form.assetType === 'UFV' && form.subUnits.length === 0 ? form.plantName : `Nome da UFV ${form.subUnits.length + 1}`,
-                     capacity: '',
-                     moduleCount: '',
-                     stringCount: '',
-                     inverterModel: '',
-                     layoutUploaded: true
-                  };
-                  setForm({ ...form, subUnits: [...form.subUnits, newUfv], layoutUploaded: true });
-               }} className="px-6 py-3 bg-indigo-600 text-white font-bold rounded-xl text-sm shadow-md hover:bg-indigo-700 flex items-center gap-2">
-                  <Plus size={16} /> Simular Envio de Layout
-               </button>
-            </div>
+            <LayoutUploadDropzone projectId={projectId} onExtracted={handleLayoutExtracted} />
 
             <div className="space-y-4">
                {form.subUnits.map((u: SubUnit, i: number) => (
@@ -184,7 +203,10 @@ function StepFormContent({ stepIndex, form, setForm, brand, onStartProcessing, v
                         <FileImage size={24} className="text-emerald-600" />
                         <div className="flex-1">
                            <h4 className="font-black text-slate-800">Layout #{i + 1} Vinculado</h4>
-                           <p className="text-xs text-slate-500">layout_arquitetura_ufv_{i + 1}.pdf</p>
+                           <p className="text-xs text-slate-500">{u.layoutFileName || `layout_ufv_${i + 1}.pdf`}</p>
+                           {u.extractionError && (
+                              <p className="text-[10px] text-amber-600 font-bold mt-1">{u.extractionError}</p>
+                           )}
                         </div>
                         <button type="button" className="text-xs font-bold text-red-500 px-3 py-1.5 bg-red-50 hover:bg-red-100 rounded-lg flex items-center gap-1 transition-colors" onClick={() => {
                            const arr = form.subUnits.filter((_, idx) => idx !== i);
@@ -261,27 +283,56 @@ function NewPlantPageContent() {
    const { brand } = useBrand();
    const { viewMode } = useUI();
 
-   const [projects, setProjects] = useState<SolarProjectFlow<FormData>[]>([]);
+   const [projects, setProjects] = useState<SolarPlant[]>([]);
    const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
 
    const [currentStep, setCurrentStep] = useState(0);
    const [completedSteps, setCompletedSteps] = useState<Set<number>>(new Set());
    const [form, setForm] = useState<FormData>(INITIAL_FORM);
+   const [showProposalModal, setShowProposalModal] = useState(false);
 
+   const loadProjects = async () => {
+      try {
+         // Fonte da verdade é sempre o back-end: garante que projetos excluídos
+         // no banco somem imediatamente da listagem.
+         const backendProjects = await projectService.listProjects();
+         setProjects(backendProjects);
+      } catch (error) {
+         console.error('❌ Erro ao carregar projetos do back-end:', error);
+         setProjects([]);
+      }
+   };
+
+   // Carga inicial: a promise sai do corpo do effect (sem setState síncrono) e é
+   // ignorada se o componente desmontar antes da resposta.
    useEffect(() => {
-      setProjects(getStoredProjects() as unknown as SolarProjectFlow<FormData>[]);
+      let ativo = true;
+      projectService.listProjects()
+         .then((backendProjects) => { if (ativo) setProjects(backendProjects); })
+         .catch((error) => {
+            console.error('❌ Erro ao carregar projetos do back-end:', error);
+            if (ativo) setProjects([]);
+         });
+      return () => { ativo = false; };
    }, []);
 
-   const openProject = (id: string | null) => {
+   const openProject = async (id: string | null) => {
       if (id) {
-         const proj = projects.find(p => p.id === id);
-         if (proj) {
-            setForm(proj.formData);
-            setCurrentStep(proj.currentStep);
+         try {
+            // Busca o projeto atualizado direto do back-end (evita reabrir
+            // um projeto que já foi excluído no banco mas ficou em cache local).
+            const raw = await projectService.getRawProject(id);
+            const draft = (getStoredProjects() as unknown as SolarProjectFlow<FormData>[]).find(p => p.id === id);
+
+            setForm(draft ? draft.formData : { ...INITIAL_FORM, plantName: raw.name, assetType: raw.assetType });
+            setCurrentStep(raw.currentStep);
             const newCompleted = new Set<number>();
-            for (let i = 0; i < proj.currentStep; i++) newCompleted.add(i);
+            for (let i = 0; i < raw.currentStep; i++) newCompleted.add(i);
             setCompletedSteps(newCompleted);
             setActiveProjectId(id);
+         } catch (error) {
+            console.error('❌ Erro ao abrir projeto (pode já ter sido excluído):', error);
+            await loadProjects();
          }
       } else {
          setForm(INITIAL_FORM);
@@ -295,30 +346,72 @@ function NewPlantPageContent() {
    const canAdvance = canAdvanceFromStep(currentStep, form);
    const progressPct = Math.round((currentStep / (STAGES.length - 1)) * 100);
 
-   const saveToStorage = (step: number, formData: FormData) => {
-      const isNew = !activeProjectId || activeProjectId === 'new';
-      const projId = isNew ? `P-${Date.now()}` : activeProjectId;
-      const newProject: SolarProjectFlow<FormData> = {
-         id: projId,
-         name: formData.plantName || 'Novo Projeto',
-         assetType: formData.assetType,
-         currentStep: step,
-         lastUpdated: new Date().toISOString(),
-         createdAt: new Date().toISOString(),
-         formData: formData
-      };
-      saveProjectFlow(newProject);
-      setProjects(getStoredProjects() as unknown as SolarProjectFlow<FormData>[]);
-      if (isNew) setActiveProjectId(projId);
+   const saveToStorage = async (step: number, formData: FormData) => {
+      try {
+         const isNew = !activeProjectId || activeProjectId === 'new';
+         
+         if (isNew) {
+            const plant = await projectService.createProject({
+               name: formData.plantName || 'Novo Projeto',
+               assetType: formData.assetType
+            });
+            setActiveProjectId(plant.id);
+            // Salva o estado inicial e avança para o step
+            await projectService.updateStep(plant.id, step, formData as unknown as Record<string, unknown>);
+         } else if (activeProjectId) {
+            await projectService.updateStep(activeProjectId, step, formData as unknown as Record<string, unknown>);
+         }
+         
+         // Cache local do rascunho do wizard: o back-end ainda não persiste todos os
+         // campos livres do formulário (ex: notas), então mantemos um rascunho por
+         // projeto para restaurar a tela ao reabrir. NÃO é a fonte da lista de projetos.
+         const draftProject: SolarProjectFlow<FormData> = {
+            id: activeProjectId || 'temp',
+            name: formData.plantName || 'Novo Projeto',
+            assetType: formData.assetType,
+            currentStep: step,
+            lastUpdated: new Date().toISOString(),
+            createdAt: new Date().toISOString(),
+            formData: formData
+         };
+         saveProjectFlow(draftProject);
+
+         // Recarrega a listagem a partir do back-end para refletir o estado real.
+         await loadProjects();
+      } catch (error) {
+         console.error('❌ Erro ao sincronizar com o back-end:', error);
+      }
    };
+
+   const PROPOSAL_STEP_INDEX = 3; // Fase de Proposta — última etapa manual do wizard
 
    const handleNext = () => {
       if (!canAdvance) return;
+
+      // Ao concluir a Fase de Proposta, gera o documento antes de avançar —
+      // a partir daqui o lifecycle passa a ser automático (telas operacionais).
+      if (currentStep === PROPOSAL_STEP_INDEX) {
+         setShowProposalModal(true);
+         return;
+      }
+
       setCompletedSteps(prev => new Set(prev).add(currentStep));
       const nextStep = Math.min(currentStep + 1, STAGES.length - 1);
       setCurrentStep(nextStep);
       saveToStorage(nextStep, form);
    };
+
+   const handleProposalGenerated = () => {
+      setShowProposalModal(false);
+      setCompletedSteps(prev => new Set(prev).add(PROPOSAL_STEP_INDEX));
+      const nextStep = PROPOSAL_STEP_INDEX + 1; // 4 — Planejamento de Execução (em andamento)
+      setCurrentStep(nextStep);
+      saveToStorage(nextStep, form);
+   };
+
+   const totalCapacityLabel = form.subUnits.length > 0
+      ? `${form.subUnits.reduce((sum, u) => sum + (parseFloat(u.capacity) || 0), 0)} MWp`
+      : 'A definir';
 
    const handleBack = () => setCurrentStep(s => Math.max(s - 1, 0));
 
@@ -354,9 +447,9 @@ function NewPlantPageContent() {
                   projects.map(p => (
                      <div key={p.id} className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm hover:shadow-lg transition-all cursor-pointer" onClick={() => openProject(p.id)}>
                         <h3 className="font-bold text-lg text-slate-800">{p.name}</h3>
-                        <p className="text-xs text-slate-500 mt-1 uppercase font-bold">{p.assetType}</p>
+                        <p className="text-xs text-slate-500 mt-1 uppercase font-bold">{p.type}</p>
                         <div className="mt-4 flex items-center justify-between">
-                           <span className="text-xs bg-indigo-50 text-indigo-700 px-3 py-1 rounded-full font-bold">Etapa {p.currentStep + 1}</span>
+                           <span className="text-xs bg-indigo-50 text-indigo-700 px-3 py-1 rounded-full font-bold">{p.status}</span>
                         </div>
                      </div>
                   ))
@@ -375,19 +468,48 @@ function NewPlantPageContent() {
                         <button onClick={() => setActiveProjectId(null)} className="text-xs font-bold text-slate-400 underline">Voltar para Projetos</button>
                      </div>
 
-                     <div className="flex-1">
-                        <StepFormContent stepIndex={currentStep} form={form} setForm={setForm} brand={brand} onStartProcessing={handleStartProcessing} viewMode={viewMode} />
-                     </div>
+                     {currentStep <= PROPOSAL_STEP_INDEX ? (
+                        <>
+                           <div className="flex-1">
+                              <StepFormContent stepIndex={currentStep} form={form} setForm={setForm} brand={brand} onStartProcessing={handleStartProcessing} viewMode={viewMode} projectId={activeProjectId === 'new' ? null : activeProjectId} />
+                           </div>
 
-                     {!(viewMode === 'client' && currentStep !== 1) && (
-                        <div className="pt-6 mt-auto border-t border-slate-100 flex items-center justify-between">
-                           <button type="button" onClick={handleBack} disabled={currentStep === 0} className="px-5 py-2.5 rounded-xl text-sm font-bold border border-slate-200 text-slate-500 flex items-center gap-2 hover:bg-slate-50 transition-all disabled:opacity-30">
-                              <ChevronLeft size={15} /> Anterior
-                           </button>
+                           {!(viewMode === 'client' && currentStep !== 1) && (
+                              <div className="pt-6 mt-auto border-t border-slate-100 flex items-center justify-between">
+                                 <button type="button" onClick={handleBack} disabled={currentStep === 0} className="px-5 py-2.5 rounded-xl text-sm font-bold border border-slate-200 text-slate-500 flex items-center gap-2 hover:bg-slate-50 transition-all disabled:opacity-30">
+                                    <ChevronLeft size={15} /> Anterior
+                                 </button>
 
-                           <button type="button" onClick={handleNext} disabled={!canAdvance} className="px-7 py-3 rounded-xl text-white text-sm font-black uppercase tracking-widest flex items-center gap-2 hover:opacity-90 disabled:opacity-35" style={{ backgroundColor: brand.primaryColor }}>
-                              {currentStep < STAGES.length - 1 ? <>Avançar <ChevronRight size={15} /></> : <><CheckCircle2 size={14} /> Finalizar</>}
-                           </button>
+                                 <button type="button" onClick={handleNext} disabled={!canAdvance} className="px-7 py-3 rounded-xl text-white text-sm font-black uppercase tracking-widest flex items-center gap-2 hover:opacity-90 disabled:opacity-35" style={{ backgroundColor: brand.primaryColor }}>
+                                    {currentStep === PROPOSAL_STEP_INDEX ? <>Gerar Proposta <ChevronRight size={15} /></> : <>Avançar <ChevronRight size={15} /></>}
+                                 </button>
+                              </div>
+                           )}
+                        </>
+                     ) : (
+                        /* A partir daqui o lifecycle é automático — conduzido pelas telas operacionais */
+                        <div className="flex-1 flex flex-col items-center justify-center text-center py-10 space-y-4">
+                           <div className="w-16 h-16 rounded-full bg-emerald-50 flex items-center justify-center">
+                              <CheckCircle2 size={28} className="text-emerald-500" />
+                           </div>
+                           <div>
+                              <p className="font-black text-slate-800">Proposta gerada — lifecycle automático</p>
+                              <p className="text-sm text-slate-500 max-w-md mt-1">
+                                 A partir daqui, o progresso desta etapa é atualizado automaticamente conforme o trabalho é realizado nas telas operacionais abaixo.
+                              </p>
+                           </div>
+                           <div className="flex flex-wrap justify-center gap-3 pt-2">
+                              {getFlowLinks(currentStep, activeProjectId || '').map(link => (
+                                 <Link
+                                    key={link.href}
+                                    href={link.href}
+                                    className="px-5 py-2.5 rounded-xl text-white text-xs font-black uppercase tracking-widest hover:opacity-90 transition-all"
+                                    style={{ backgroundColor: brand.primaryColor }}
+                                 >
+                                    Ir para {link.label}
+                                 </Link>
+                              ))}
+                           </div>
                         </div>
                      )}
                   </div>
@@ -396,16 +518,43 @@ function NewPlantPageContent() {
                <div className="xl:col-span-4 bg-slate-900 rounded-3xl p-6 shadow-2xl">
                   <h3 className="text-base font-black text-white mb-4">Lifecycle do Projeto</h3>
                   <div className="space-y-2">
-                     {STAGES.map((s, i) => (
-                        <button key={i} disabled={viewMode === 'client'} onClick={() => currentStep > i && setCurrentStep(i)} className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-left ${i === currentStep ? 'bg-white/10 text-white' : i < currentStep ? 'text-slate-300' : 'text-slate-600 opacity-50 cursor-not-allowed'}`}>
-                           <div className={`w-3 h-3 rounded-full ${i <= currentStep ? 'bg-emerald-500' : 'bg-slate-700'}`} />
-                           <span className="text-sm font-bold">{s.label}</span>
-                        </button>
-                     ))}
+                     {STAGES.map((s, i) => {
+                        const isLastStage = i === STAGES.length - 1;
+                        const isConcluido = i < currentStep || (i === currentStep && isLastStage);
+                        const isEmAndamento = i === currentStep && !isLastStage;
+                        const canNavigate = i <= PROPOSAL_STEP_INDEX && currentStep > i;
+                        const dotColor = isConcluido ? 'bg-emerald-500' : isEmAndamento ? 'bg-amber-400 animate-pulse' : 'bg-slate-700';
+
+                        return (
+                           <button
+                              key={i}
+                              disabled={viewMode === 'client' || !canNavigate}
+                              onClick={() => canNavigate && setCurrentStep(i)}
+                              className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-left ${i === currentStep ? 'bg-white/10 text-white' : isConcluido || isEmAndamento ? 'text-slate-300' : 'text-slate-600 opacity-50'} ${canNavigate ? 'cursor-pointer' : 'cursor-default'}`}
+                           >
+                              <div className={`w-3 h-3 rounded-full ${dotColor}`} />
+                              <span className="text-sm font-bold">{s.label}</span>
+                              {isEmAndamento && <span className="ml-auto text-[9px] font-black text-amber-400 uppercase tracking-widest">Em andamento</span>}
+                           </button>
+                        );
+                     })}
                   </div>
                </div>
             </div>
          )}
+
+         <ProposalGenerator
+            open={showProposalModal}
+            data={{
+               clientName: form.clientName,
+               projectName: form.plantName,
+               assetType: form.assetType,
+               capacityLabel: totalCapacityLabel,
+               proposalValue: form.proposalValue,
+            }}
+            onClose={() => setShowProposalModal(false)}
+            onGenerated={handleProposalGenerated}
+         />
 
       </div>
    );

@@ -3,45 +3,52 @@
 import React, { useState } from 'react';
 import { useUI } from '@/hooks/useUI';
 import { AnomalyStatus } from '@/types/anomalies';
-import { 
-  Clock, 
-  Search, 
-  AlertTriangle, 
-  CheckCircle, 
+import {
+  Clock,
+  Search,
+  AlertTriangle,
+  CheckCircle,
   Save,
-  Check
+  Check,
+  type LucideIcon
 } from 'lucide-react';
 
 interface AnomalyActionsProps {
   status: AnomalyStatus;
   onStatusChange: (status: AnomalyStatus) => void;
   onCommentChange?: (comment: string) => void;
+  onSave: (status: AnomalyStatus) => Promise<void>;
 }
 
-const statusOptions: { value: AnomalyStatus; label: string; icon: any; color: string; bg: string }[] = [
+const statusOptions: { value: AnomalyStatus; label: string; icon: LucideIcon; color: string; bg: string }[] = [
   { value: 'Pendente', label: 'Pendente', icon: Clock, color: 'text-slate-500', bg: 'bg-slate-50' },
   { value: 'Em Análise', label: 'Análise', icon: Search, color: 'text-blue-500', bg: 'bg-blue-50' },
   { value: 'Falso Positivo', label: 'Falso Pos.', icon: AlertTriangle, color: 'text-amber-500', bg: 'bg-amber-50' },
   { value: 'Resolvido', label: 'Resolvido', icon: CheckCircle, color: 'text-green-600', bg: 'bg-green-50' },
 ];
 
-const AnomalyActions: React.FC<AnomalyActionsProps> = ({ status, onStatusChange, onCommentChange }) => {
+const AnomalyActions: React.FC<AnomalyActionsProps> = ({ status, onStatusChange, onCommentChange, onSave }) => {
   const { viewMode } = useUI();
   const [comment, setComment] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
+  const [error, setError] = useState('');
 
   // Regra 3: Inivisível para clientes
   if (viewMode === 'client') return null;
 
-  const handleSave = () => {
+  const handleSave = async () => {
     setIsSaving(true);
-    // Simulação de salvamento
-    setTimeout(() => {
-      setIsSaving(false);
+    setError('');
+    try {
+      await onSave(status);
       setShowSuccess(true);
       setTimeout(() => setShowSuccess(false), 3000);
-    }, 8000);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha ao registrar decisão.');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleCommentChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -96,6 +103,10 @@ const AnomalyActions: React.FC<AnomalyActionsProps> = ({ status, onStatusChange,
           className="w-full h-24 p-3 bg-slate-50 border border-slate-100 rounded-xl text-sm text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all resize-none"
         />
       </div>
+
+      {error && (
+        <p className="text-[10px] font-bold text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2">{error}</p>
+      )}
 
       <button
         onClick={handleSave}

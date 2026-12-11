@@ -2,6 +2,7 @@
 
 import { ZoomIn, ZoomOut, Sun, ChevronLeft, ChevronRight, Plus, ShieldAlert } from 'lucide-react';
 import { Template, EditorBlock } from '@/types/templates';
+import { Anomaly } from '@/types/anomalies';
 import EditorBlockWrapper from './EditorBlockWrapper';
 import { replacePlaceholders, MOCK_REPORT_DATA, getFilteredAnomalies, IEC_BLOCK_MOCK } from '@/utils/reportData';
 
@@ -18,7 +19,7 @@ interface EditorCanvasProps {
   brandLogo?: string;
   isPreview?: boolean;
   hideUI?: boolean;
-  anomalies?: any[];
+  anomalies?: Anomaly[];
   dynamicMetadata?: Record<string, string>;
 }
 
@@ -117,7 +118,7 @@ export default function EditorCanvas({
                   </tr>
                 </thead>
                 <tbody className="font-medium text-slate-600">
-                  {filtered.length > 0 ? filtered.slice(0, 8).map((a: any) => (
+                  {filtered.length > 0 ? filtered.slice(0, 8).map((a) => (
                     <tr key={a.id} className="border-b border-slate-100 hover:bg-slate-50 transition-colors">
                       <td className="p-2 font-black text-slate-800">{a.id}</td>
                       <td className="p-2">

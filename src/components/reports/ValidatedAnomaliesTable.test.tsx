@@ -8,7 +8,8 @@ import { Anomaly } from '@/types/anomalies';
 // Mock de dados para os testes (Regra 10)
 const mockAnomalies: Anomaly[] = [
   {
-    id: 'VAL-01',
+    id: 'val-01-firestore-id',
+    code: 'VAL-01',
     type: 'Módulo Trincado',
     deltaT: 45.2,
     severity: 'Crítico',
@@ -19,7 +20,8 @@ const mockAnomalies: Anomaly[] = [
     createdAt: '2024-01-01', updatedAt: '2024-01-01'
   },
   {
-    id: 'VAL-02',
+    id: 'val-02-firestore-id',
+    code: 'VAL-02',
     type: 'Ponto Quente',
     deltaT: 25.0,
     severity: 'Médio',

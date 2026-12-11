@@ -6,8 +6,9 @@ import { Anomaly } from '@/types/anomalies';
 
 // Mock das dependências externas
 jest.mock('react-zoom-pan-pinch', () => ({
-  TransformWrapper: ({ children }: any) => <div>{children({})}</div>,
-  TransformComponent: ({ children }: any) => <div>{children}</div>,
+  TransformWrapper: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  TransformComponent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  useControls: () => ({ zoomIn: jest.fn(), zoomOut: jest.fn(), resetTransform: jest.fn() }),
 }));
 
 const mockAnomaly: Anomaly = {
@@ -25,28 +26,27 @@ const mockAnomaly: Anomaly = {
 };
 
 describe('AnomalyVisualizer Component', () => {
-  it('deve renderizar ambas as imagens (IR e RGB) com os links corretos', () => {
+  it('deve renderizar somente a imagem térmica (Regra 5 — AGENTS.md)', () => {
     render(<AnomalyVisualizer anomaly={mockAnomaly} />);
-    
+
     const images = screen.getAllByRole('img');
     const irImage = images.find(img => img.getAttribute('src') === mockAnomaly.irUrl);
     const rgbImage = images.find(img => img.getAttribute('src') === mockAnomaly.rgbUrl);
-    
+
     expect(irImage).toBeInTheDocument();
-    expect(rgbImage).toBeInTheDocument();
+    expect(rgbImage).toBeUndefined();
+    expect(images).toHaveLength(1);
   });
 
-  it('deve renderizar a Bounding Box sobre a imagem', () => {
+  it('deve renderizar a Bounding Box sobre a imagem térmica', () => {
     render(<AnomalyVisualizer anomaly={mockAnomaly} />);
-    
-    // Devem existir duas bounding boxes (uma para cada imagem sincronizada)
+
     const bboxes = screen.getAllByTestId('bounding-box');
-    expect(bboxes).toHaveLength(2);
+    expect(bboxes).toHaveLength(1);
   });
 
-  it('deve exibir as labels identificadoras de cada canal', () => {
+  it('deve exibir a identificação do canal térmico', () => {
     render(<AnomalyVisualizer anomaly={mockAnomaly} />);
     expect(screen.getByText(/térmico/i)).toBeInTheDocument();
-    expect(screen.getByText(/visual/i)).toBeInTheDocument();
   });
 });

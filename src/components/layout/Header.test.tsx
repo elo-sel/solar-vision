@@ -2,6 +2,7 @@ import React from 'react';
 import { render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import Header from './Header';
+import { useUI } from '@/hooks/useUI';
 
 // Mock do hook useUI
 jest.mock('@/hooks/useUI', () => ({
@@ -13,7 +14,7 @@ jest.mock('@/hooks/useUI', () => ({
 }));
 
 describe('Header Component', () => {
-  const useUIMock = require('@/hooks/useUI').useUI;
+  const useUIMock = useUI as jest.Mock;
 
   it('deve indicar "Modo Operador" quando viewMode for operator', () => {
     useUIMock.mockReturnValue({ viewMode: 'operator' });
@@ -44,7 +45,6 @@ describe('Header Component', () => {
 
     it('deve chamar toggleMenu ao clicar no botão de hambúrguer', () => {
       const toggleMenu = jest.fn();
-      const useUIMock = require('@/hooks/useUI').useUI;
       useUIMock.mockReturnValue({ viewMode: 'operator', toggleMenu });
       
       render(<Header />);

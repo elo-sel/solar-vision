@@ -1,10 +1,11 @@
 'use client';
 
-import React from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import React, { useEffect, useState } from 'react';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import DashboardLayout from '@/components/layout/DashboardLayout';
-import { Anomaly } from '@/types/anomalies';
+import { Anomaly, AnomalyStatus } from '@/types/anomalies';
 import SeverityBadge from '@/components/diagnostics/SeverityBadge';
+import AIConfidenceBadge from '@/components/diagnostics/AIConfidenceBadge';
 import {
   ChevronRight,
   ArrowLeft,
@@ -17,47 +18,63 @@ import Link from 'next/link';
 
 import AnomalyVisualizer from '@/components/diagnostics/AnomalyVisualizer';
 import AnomalyActions from '@/components/diagnostics/AnomalyActions';
-
-// Mocks temporários (No Ciclo 5 buscaremos de uma API/Contexto)
-const mockAnomalies: Anomaly[] = [
-  {
-    id: 'PT-01',
-    type: 'Módulo Trincado',
-    deltaT: 45.2,
-    severity: 'Crítico',
-    status: 'Pendente',
-    location: { route: 'RT-01', string: 'ST-01', position: 'superior' },
-    irUrl: '/imagem.example.jpeg',
-    rgbUrl: '/imagem.example.jpeg',
-    boundingBox: { x: 0.4, y: 0.35, width: 0.15, height: 0.2 },
-    createdAt: '2024-01-01 10:30',
-    updatedAt: '2024-01-01 10:30',
-  },
-  {
-    id: 'PT-09',
-    type: 'Sombreamento',
-    deltaT: 5.2,
-    severity: 'Baixo',
-    status: 'Em Análise',
-    location: { route: 'RT-02', string: 'ST-04', position: 'superior' },
-    affectedArea: 18.5,
-    irUrl: '/imagem.example.jpeg',
-    rgbUrl: '/imagem.example.jpeg',
-    boundingBox: { x: 0.2, y: 0.2, width: 0.1, height: 0.1 },
-    createdAt: '2024-01-02 09:15',
-    updatedAt: '2024-01-02 09:15',
-  }
-];
+import { anomalyService } from '@/services/anomalyService';
+import { anomalyDisplayCode } from '@/utils/formatters';
 
 function AnomalyDetailContent() {
-  const { id } = useParams();
+  const { id } = useParams<{ id: string }>();
+  const searchParams = useSearchParams();
+  const inspectionId = searchParams.get('inspectionId');
   const router = useRouter();
 
-  // Busca a anomalia pelo ID (ou usa a primeira como fallback para o demo)
-  const anomalyBase = mockAnomalies.find(a => a.id === id) || mockAnomalies[0];
+  const missingParams = !inspectionId || !id;
 
-  // Estado local para o demo para refletir mudanças de status na UI
-  const [currentStatus, setCurrentStatus] = React.useState(anomalyBase.status);
+  const [anomaly, setAnomaly] = useState<Anomaly | null>(null);
+  const [loading, setLoading] = useState(!missingParams);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (missingParams) return;
+
+    anomalyService.getById(inspectionId!, id)
+      .then(setAnomaly)
+      .catch(err => setError(err instanceof Error ? err.message : 'Falha ao carregar a anomalia.'))
+      .finally(() => setLoading(false));
+  }, [missingParams, inspectionId, id]);
+
+  const handleSave = async (status: AnomalyStatus) => {
+    if (!inspectionId || !id) return;
+    const updated = await anomalyService.updateStatus(inspectionId, id, status);
+    setAnomaly(updated);
+
+    // Volta para o Diagnóstico Técnico mantendo a usina que estava sendo trabalhada
+    const plantId = updated.projectId;
+    const query = plantId ? `?plantId=${plantId}` : '';
+    router.push(`/dashboard/diagnostico${query}`);
+  };
+
+  if (loading) {
+    return (
+      <div className="flex-1 flex items-center justify-center p-8 text-slate-400 font-bold animate-pulse">
+        Carregando anomalia...
+      </div>
+    );
+  }
+
+  if (missingParams || error || !anomaly) {
+    const message = missingParams
+      ? 'Link inválido: faltam dados para localizar esta anomalia (volte pelo Diagnóstico Técnico).'
+      : (error || 'Anomalia não encontrada.');
+
+    return (
+      <div className="flex flex-col items-center justify-center p-12 space-y-4 text-center">
+        <p className="text-slate-600 font-bold">{message}</p>
+        <Link href="/dashboard/diagnostico" className="text-amber-600 font-bold text-sm hover:underline">
+          Voltar para o Diagnóstico Técnico
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <div className="animate-in slide-in-from-bottom-4 duration-500 flex flex-col h-full space-y-6">
@@ -69,7 +86,7 @@ function AnomalyDetailContent() {
           <ChevronRight size={12} />
           <Link href="/dashboard/diagnostico" className="hover:text-amber-600 transition-colors">Diagnóstico</Link>
           <ChevronRight size={12} />
-          <span className="text-slate-800 font-bold">Detalhe {anomalyBase.id}</span>
+          <span className="text-slate-800 font-bold">Detalhe {anomalyDisplayCode(anomaly)}</span>
         </nav>
 
         <div className="flex items-center justify-between">
@@ -81,17 +98,18 @@ function AnomalyDetailContent() {
               <ArrowLeft size={18} />
             </button>
             <div>
-              <h1 className="text-2xl font-black text-slate-800 tracking-tight">Anomalia {anomalyBase.id}</h1>
-              <p className="text-sm text-slate-500 font-medium">{anomalyBase.type}</p>
+              <h1 className="text-2xl font-black text-slate-800 tracking-tight">Anomalia {anomalyDisplayCode(anomaly)}</h1>
+              <p className="text-sm text-slate-500 font-medium">{anomaly.type}</p>
             </div>
           </div>
 
-          <div className="flex space-x-3">
-            <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase ring-1 ring-inset ${currentStatus === 'Resolvido' ? 'bg-green-50 text-green-700 ring-green-600/20' :
-                currentStatus === 'Falso Positivo' ? 'bg-amber-50 text-amber-700 ring-amber-600/20' :
+          <div className="flex items-center space-x-3">
+            <AIConfidenceBadge status={anomaly.status} confidence={anomaly.confidence} />
+            <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase ring-1 ring-inset ${anomaly.status === 'Resolvido' ? 'bg-green-50 text-green-700 ring-green-600/20' :
+                anomaly.status === 'Falso Positivo' ? 'bg-amber-50 text-amber-700 ring-amber-600/20' :
                   'bg-blue-50 text-blue-700 ring-blue-600/20'
               }`}>
-              Status: {currentStatus}
+              Status: {anomaly.status}
             </span>
           </div>
         </div>
@@ -102,7 +120,7 @@ function AnomalyDetailContent() {
         {/* LADO ESQUERDO: Visualizador Digital Twin (Regra 5) */}
         <div className="lg:col-span-8 space-y-6 flex flex-col">
           <div className="flex-1 min-h-[500px]">
-            <AnomalyVisualizer anomaly={anomalyBase} />
+            <AnomalyVisualizer anomaly={anomaly} />
           </div>
 
           {/* Card de Detalhes Adicionais */}
@@ -110,12 +128,12 @@ function AnomalyDetailContent() {
             <div className="space-y-1">
               <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Detectado em</p>
               <div className="flex items-center text-slate-700 font-semibold text-sm">
-                <Clock size={14} className="mr-2 text-slate-400" /> {anomalyBase.createdAt}
+                <Clock size={14} className="mr-2 text-slate-400" /> {anomaly.createdAt}
               </div>
             </div>
             <div className="space-y-1">
               <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Atualizado em</p>
-              <p className="text-slate-700 font-semibold text-sm">{anomalyBase.updatedAt}</p>
+              <p className="text-slate-700 font-semibold text-sm">{anomaly.updatedAt}</p>
             </div>
           </div>
         </div>
@@ -125,8 +143,9 @@ function AnomalyDetailContent() {
 
           {/* PAINEL DE AÇÕES DO OPERADOR (Regra 3 / Ciclo 6) */}
           <AnomalyActions
-            status={currentStatus}
-            onStatusChange={setCurrentStatus}
+            status={anomaly.status}
+            onStatusChange={(status) => setAnomaly(a => a ? { ...a, status } : a)}
+            onSave={handleSave}
           />
 
           {/* Card de Severidade */}
@@ -138,17 +157,17 @@ function AnomalyDetailContent() {
             <div className="flex items-center justify-between p-4 bg-slate-50 rounded-xl border border-slate-100">
               <div className="space-y-1">
                 <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Delta de Temperatura</p>
-                <p className="text-2xl font-black text-slate-800">+{anomalyBase.deltaT.toFixed(1)}°C</p>
+                <p className="text-2xl font-black text-slate-800">+{anomaly.deltaT.toFixed(1)}°C</p>
               </div>
-              <SeverityBadge severity={anomalyBase.severity} />
+              <SeverityBadge severity={anomaly.severity} />
             </div>
 
-            {anomalyBase.type === 'Sombreamento' && anomalyBase.affectedArea && (
+            {anomaly.type === 'Sombreamento' && anomaly.affectedArea && (
               <div className="p-4 bg-blue-50/50 rounded-xl border border-blue-100 flex items-center space-x-3">
                 <Box size={24} className="text-blue-500" />
                 <div className="space-y-0.5">
                   <p className="text-[10px] font-bold text-blue-600 uppercase tracking-wider">Área Afetada (Regra 8)</p>
-                  <p className="text-sm font-black text-blue-800">{anomalyBase.affectedArea}% do módulo</p>
+                  <p className="text-sm font-black text-blue-800">{anomaly.affectedArea}% do módulo</p>
                 </div>
               </div>
             )}
@@ -160,29 +179,33 @@ function AnomalyDetailContent() {
               <MapPin size={14} className="mr-2 text-blue-500" /> Localização do Ativo
             </h3>
 
-            <div className="divide-y divide-slate-100 italic-titles">
-              <div className="py-3 flex justify-between items-center">
-                <span className="text-xs text-slate-500 font-medium italic">Rota (Cluster)</span>
-                <span className="text-sm font-bold text-slate-800 bg-slate-100 px-2 py-1 rounded text-mono">{anomalyBase.location.route}</span>
+            {anomaly.location ? (
+              <div className="divide-y divide-slate-100 italic-titles">
+                <div className="py-3 flex justify-between items-center">
+                  <span className="text-xs text-slate-500 font-medium italic">Rota (Cluster)</span>
+                  <span className="text-sm font-bold text-slate-800 bg-slate-100 px-2 py-1 rounded text-mono">{anomaly.location.route}</span>
+                </div>
+                <div className="py-3 flex justify-between items-center">
+                  <span className="text-xs text-slate-500 font-medium italic">String</span>
+                  <span className="text-sm font-bold text-slate-800 bg-slate-100 px-2 py-1 rounded text-mono">{anomaly.location.string}</span>
+                </div>
+                <div className="py-3 flex justify-between items-center">
+                  <span className="text-xs text-slate-500 font-medium italic">Posição do Módulo</span>
+                  <span className={`text-[10px] font-black uppercase px-2 py-1 rounded ${anomaly.location.position === 'superior' ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-100 text-slate-700'
+                    }`}>
+                    {anomaly.location.position}
+                  </span>
+                </div>
               </div>
-              <div className="py-3 flex justify-between items-center">
-                <span className="text-xs text-slate-500 font-medium italic">String</span>
-                <span className="text-sm font-bold text-slate-800 bg-slate-100 px-2 py-1 rounded text-mono">{anomalyBase.location.string}</span>
-              </div>
-              <div className="py-3 flex justify-between items-center">
-                <span className="text-xs text-slate-500 font-medium italic">Posição do Módulo</span>
-                <span className={`text-[10px] font-black uppercase px-2 py-1 rounded ${anomalyBase.location.position === 'superior' ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-100 text-slate-700'
-                  }`}>
-                  {anomalyBase.location.position}
-                </span>
-              </div>
-            </div>
+            ) : (
+              <p className="text-xs text-slate-400 italic py-2">Localização hierárquica ainda não registrada para esta anomalia.</p>
+            )}
 
-            {anomalyBase.coordinates && (
+            {anomaly.coordinates && (
               <div className="pt-4 border-t border-slate-100">
                 <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">Coordenadas Reais (GPS)</p>
                 <div className="p-3 bg-slate-50 rounded-lg text-[11px] font-mono text-slate-500 flex items-center justify-center border border-slate-100">
-                  LAT: {anomalyBase.coordinates.lat.toFixed(6)} | LNG: {anomalyBase.coordinates.lng.toFixed(6)}
+                  LAT: {anomaly.coordinates.lat.toFixed(6)} | LNG: {anomaly.coordinates.lng.toFixed(6)}
                 </div>
               </div>
             )}
@@ -197,7 +220,13 @@ function AnomalyDetailContent() {
 export default function AnomalyDetailPage() {
   return (
     <DashboardLayout>
-      <AnomalyDetailContent />
+      <React.Suspense fallback={
+        <div className="flex-1 flex items-center justify-center p-8 text-slate-400 font-bold animate-pulse">
+          Carregando anomalia...
+        </div>
+      }>
+        <AnomalyDetailContent />
+      </React.Suspense>
     </DashboardLayout>
   );
 }

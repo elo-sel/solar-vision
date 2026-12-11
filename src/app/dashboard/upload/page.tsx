@@ -1,59 +1,63 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
-import { useBrand } from '@/contexts/BrandContext';
-import { UploadCloud, ClipboardList, CheckCircle2, ChevronRight, Thermometer, Camera } from 'lucide-react';
-import { getStoredInspections, updateInspectionStatus, InspectionRecord } from '@/utils/storage';
+import { UploadCloud, ClipboardList, ChevronRight, Thermometer, Camera } from 'lucide-react';
+import { inspectionService, Inspection } from '@/services/inspectionService';
+import { enqueue } from '@/services/uploadQueueStore';
+import UploadQueuePanel from '@/components/upload/UploadQueuePanel';
+import ImageDropzone from '@/components/upload/ImageDropzone';
+import PairedFilesPreview from '@/components/upload/PairedFilesPreview';
+import OverviewPhotoPriorityCard from '@/components/upload/OverviewPhotoPriorityCard';
 import Link from 'next/link';
 
+const byName = (a: File, b: File): number => a.name.localeCompare(b.name);
+
 export default function UploadPage() {
-  const { brand } = useBrand();
-  const [inspections, setInspections] = useState<InspectionRecord[]>([]);
+  const [inspections, setInspections] = useState<Inspection[]>([]);
   const [selectedId, setSelectedId] = useState('');
-  const [hasThermal, setHasThermal] = useState(false);
-  const [hasVisual, setHasVisual] = useState(false);
-  const [isSuccess, setIsSuccess] = useState(false);
+
+  const [thermalFiles, setThermalFiles] = useState<File[]>([]);
+  const [visualFiles, setVisualFiles] = useState<File[]>([]);
+  const [justQueued, setJustQueued] = useState(0);
+
+  const thermalInputRef = useRef<HTMLInputElement>(null);
+  const visualInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    // Carrega inspeções que aguardam upload
-    const stored = getStoredInspections().filter(i => i.status === 'Aguardando Upload');
-    setInspections(stored);
+    // Carrega inspeções que aguardam upload do back-end real
+    inspectionService.listInspections()
+      .then(data => setInspections(data.filter(i => i.status === 'Aguardando Upload')))
+      .catch(error => console.error('Erro ao carregar inspeções:', error));
   }, []);
 
-  const handleCompleteUpload = () => {
-    if (!selectedId || !hasThermal || !hasVisual) return;
+  // Pareamento por ordem alfabética do nome do arquivo — determinístico e
+  // não depende de convenção de nomenclatura de um drone/câmera específico.
+  const pairCount = Math.min(thermalFiles.length, visualFiles.length);
+  const countMismatch = thermalFiles.length > 0 && visualFiles.length > 0 && thermalFiles.length !== visualFiles.length;
+  const pairs = Array.from({ length: pairCount }, (_, i) => ({ thermalFile: thermalFiles[i], visualFile: visualFiles[i] }));
+  const pairsWithSameFile = pairs.filter(p => p.thermalFile.name === p.visualFile.name && p.thermalFile.size === p.visualFile.size);
 
-    // Atualiza para "Em Processamento" conforme solicitado
-    updateInspectionStatus(selectedId, 'Em Processamento');
-    setIsSuccess(true);
-  };
-
+  const canQueue = !!selectedId && pairCount > 0 && !countMismatch && pairsWithSameFile.length === 0;
   const selectedInspection = inspections.find(i => i.id === selectedId);
 
-  if (isSuccess) {
-    return (
-      <DashboardLayout>
-        <div className="flex flex-col items-center justify-center space-y-6 text-center animate-in zoom-in-95 duration-500 py-20">
-          <div className="w-24 h-24 rounded-full bg-emerald-500 flex items-center justify-center mb-4 animate-bounce shadow-lg shadow-emerald-200">
-            <CheckCircle2 size={48} className="text-white" />
-          </div>
-          <h2 className="text-3xl font-black text-slate-800 tracking-tight">Upload Concluído!</h2>
-          <p className="text-slate-500 font-medium max-w-md">
-            As imagens foram enviadas com sucesso. A inspeção <strong className="text-slate-700">{selectedInspection?.unitName}</strong> agora está no status <strong>"Em Processamento"</strong> no histórico.
-          </p>
-          <div className="pt-8">
-            <Link
-              href="/dashboard/historico"
-              className="px-8 py-4 bg-slate-900 text-white text-sm font-black uppercase tracking-widest rounded-xl shadow-lg transition-all inline-flex items-center"
-            >
-              Ver Histórico <ChevronRight className="ml-2" size={18} />
-            </Link>
-          </div>
-        </div>
-      </DashboardLayout>
+  const handleAddToQueue = () => {
+    if (!canQueue || !selectedInspection) return;
+
+    enqueue(
+      selectedInspection.id,
+      `${selectedInspection.unitName} - ${selectedInspection.date}`,
+      selectedInspection.projectId || selectedInspection.unitId,
+      pairs
     );
-  }
+
+    setJustQueued(pairs.length);
+    setThermalFiles([]);
+    setVisualFiles([]);
+    if (thermalInputRef.current) thermalInputRef.current.value = '';
+    if (visualInputRef.current) visualInputRef.current.value = '';
+    setTimeout(() => setJustQueued(0), 4000);
+  };
 
   return (
     <DashboardLayout>
@@ -109,70 +113,65 @@ export default function UploadPage() {
           </div>
         </div>
 
-        {/* DUAL UPLOAD AREA */}
+        {/* FOTO DE REFERÊNCIA DA USINA (prioridade — Visão Geral no Diagnóstico Técnico) */}
+        {(selectedInspection?.projectId || selectedInspection?.unitId) && (
+          <OverviewPhotoPriorityCard projectId={(selectedInspection.projectId || selectedInspection.unitId)!} />
+        )}
+
+        {/* DUAL UPLOAD AREA (N arquivos por canal — Melhoria 3) */}
         <div className={`grid grid-cols-1 md:grid-cols-2 gap-8 transition-all ${!selectedId ? 'opacity-40 pointer-events-none grayscale' : ''}`}>
-          {/* THERMAL */}
-          <div className="bg-white p-8 rounded-[40px] border border-slate-200 shadow-sm flex flex-col items-center text-center space-y-6 group">
-            <div className="text-left w-full mb-2">
-              <h3 className="text-lg font-black text-slate-800 tracking-tight flex items-center">
-                <Thermometer size={20} className="mr-2 text-red-500" /> Termográficas (IR)
-              </h3>
-            </div>
-
-            <button
-              data-testid="thermal-upload"
-              onClick={() => setHasThermal(!hasThermal)}
-              className={`w-full h-64 border-2 border-dashed rounded-3xl flex flex-col items-center justify-center transition-all bg-slate-50 relative overflow-hidden group-hover:border-red-400 ${hasThermal ? 'border-red-500 bg-red-50/30' : 'border-slate-200'}`}
-            >
-              <div className={`p-4 rounded-full mb-4 ${hasThermal ? 'bg-red-500 text-white' : 'bg-white text-slate-300 shadow-sm'}`}>
-                <UploadCloud size={32} />
-              </div>
-              <span className={`text-sm font-black uppercase tracking-widest ${hasThermal ? 'text-red-600' : 'text-slate-400'}`}>
-                {hasThermal ? 'Pacote Térmico OK' : 'Arraste ficheiros R-JPEG'}
-              </span>
-              {hasThermal && (
-                <div className="mt-2 text-[10px] font-bold text-red-400">720 ARQUIVOS IDENTIFICADOS</div>
-              )}
-            </button>
-          </div>
-
-          {/* VISUAL */}
-          <div className="bg-white p-8 rounded-[40px] border border-slate-200 shadow-sm flex flex-col items-center text-center space-y-6 group">
-            <div className="text-left w-full mb-2">
-              <h3 className="text-lg font-black text-slate-800 tracking-tight flex items-center">
-                <Camera size={20} className="mr-2 text-blue-500" /> Visuais (RGB)
-              </h3>
-            </div>
-
-            <button
-              data-testid="visual-upload"
-              onClick={() => setHasVisual(!hasVisual)}
-              className={`w-full h-64 border-2 border-dashed rounded-3xl flex flex-col items-center justify-center transition-all bg-slate-50 relative overflow-hidden group-hover:border-blue-400 ${hasVisual ? 'border-blue-500 bg-blue-50/30' : 'border-slate-200'}`}
-            >
-              <div className={`p-4 rounded-full mb-4 ${hasVisual ? 'bg-blue-500 text-white' : 'bg-white text-slate-300 shadow-sm'}`}>
-                <UploadCloud size={32} />
-              </div>
-              <span className={`text-sm font-black uppercase tracking-widest ${hasVisual ? 'text-blue-600' : 'text-slate-400'}`}>
-                {hasVisual ? 'Pacote Visual OK' : 'Arraste ficheiros JPG'}
-              </span>
-              {hasVisual && (
-                <div className="mt-2 text-[10px] font-bold text-blue-400">720 ARQUIVOS IDENTIFICADOS</div>
-              )}
-            </button>
-          </div>
+          <ImageDropzone
+            label="Termográficas (IR)"
+            icon={Thermometer}
+            iconColorClass="text-red-500"
+            activeColorClass="border-red-500 bg-red-50/30"
+            helperText="Confira: deve ser o mapa de calor (falso-cor), não a foto comum."
+            files={thermalFiles}
+            emptyStateText="Selecionar N ficheiros R-JPEG"
+            filledStateText={(count) => `${count} arquivo(s) R-JPEG selecionado(s)`}
+            inputRef={thermalInputRef}
+            onFilesSelected={(files) => setThermalFiles([...files].sort(byName))}
+          />
+          <ImageDropzone
+            label="Visuais (RGB)"
+            icon={Camera}
+            iconColorClass="text-blue-500"
+            activeColorClass="border-blue-500 bg-blue-50/30"
+            helperText="Só para comparação visual — esta imagem nunca é enviada à IA."
+            files={visualFiles}
+            emptyStateText="Selecionar N ficheiros JPG"
+            filledStateText={(count) => `${count} arquivo(s) JPG selecionado(s)`}
+            inputRef={visualInputRef}
+            onFilesSelected={(files) => setVisualFiles([...files].sort(byName))}
+          />
         </div>
 
+        <PairedFilesPreview
+          pairs={pairs}
+          countMismatch={countMismatch}
+          thermalCount={thermalFiles.length}
+          visualCount={visualFiles.length}
+        />
+
+        {justQueued > 0 && (
+          <div className="bg-green-50 border border-green-100 p-4 rounded-2xl text-green-700 text-sm font-bold text-center animate-in fade-in slide-in-from-top-2">
+            {justQueued} par(es) adicionado(s) à fila. Você já pode navegar para outras telas — o processamento continua em segundo plano.
+          </div>
+        )}
+
         {/* ACTIONS */}
-        <div className="flex justify-center pt-8">
+        <div className="flex justify-center pt-4">
           <button
-            disabled={!selectedId || !hasThermal || !hasVisual}
-            onClick={handleCompleteUpload}
+            disabled={!canQueue}
+            onClick={handleAddToQueue}
             className="px-12 py-5 bg-primary text-white font-black uppercase tracking-[0.2em] rounded-2xl shadow-2xl shadow-primary/30 hover:scale-[1.02] active:scale-95 transition-all disabled:opacity-30 disabled:grayscale disabled:scale-100 flex items-center space-x-3"
           >
-            <span>Concluir Upload e Processar</span>
+            <span>Adicionar {pairCount > 0 ? `${pairCount} par(es)` : ''} à Fila</span>
             <ChevronRight size={20} />
           </button>
         </div>
+
+        <UploadQueuePanel />
 
       </div>
     </DashboardLayout>

@@ -12,124 +12,138 @@ import { useReactToPrint } from 'react-to-print';
 
 import { mockTemplates } from '@/services/mocks/templates';
 import EditorCanvas from '@/components/reports/editor/EditorCanvas';
-import { getStoredInspections } from '@/utils/storage';
-
-// Mocks consolidados para o Painel de Relatórios
-const defaultAnomalies: Anomaly[] = [
-  {
-    id: 'VAL-01',
-    type: 'Módulo Trincado',
-    deltaT: 45.2,
-    severity: 'Crítico',
-    status: 'Resolvido',
-    location: { route: 'RT-01', string: 'ST-01', position: 'superior' },
-    irUrl: '', rgbUrl: '',
-    boundingBox: { x: 0, y: 0, width: 0, height: 0 },
-    createdAt: '2024-01-01', updatedAt: '2024-04-01 10:30'
-  },
-  {
-    id: 'VAL-02',
-    type: 'Ponto Quente',
-    deltaT: 25.0,
-    severity: 'Médio',
-    status: 'Em Análise',
-    location: { route: 'RT-01', string: 'ST-02', position: 'inferior' },
-    irUrl: '', rgbUrl: '',
-    boundingBox: { x: 0, y: 0, width: 0, height: 0 },
-    createdAt: '2024-01-01', updatedAt: '2024-04-02 09:15'
-  },
-  {
-    id: 'VAL-03',
-    type: 'Diodo Bypass Aberto',
-    deltaT: 58.4,
-    severity: 'Crítico',
-    status: 'Resolvido',
-    location: { route: 'RT-02', string: 'ST-05', position: 'superior' },
-    irUrl: '', rgbUrl: '',
-    boundingBox: { x: 0, y: 0, width: 0, height: 0 },
-    createdAt: '2024-01-01', updatedAt: '2024-04-03 14:20'
-  }
-];
+import { reportService } from '@/services/reportService';
+import { apiClient } from '@/services/api';
+import { BackendInspection } from '@/types/backend';
+import { mapAnomalyToFrontend } from '@/utils/mappers';
 
 function ReportsContent() {
   const searchParams = useSearchParams();
   const inspectionId = searchParams.get('id');
+  const plantIdParam = searchParams.get('plantId');
 
   const componentRef = React.useRef<HTMLDivElement>(null);
   const [selectedTemplateId, setSelectedTemplateId] = useState(mockTemplates[0].id);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+  const [projectId, setProjectId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(!!(inspectionId || plantIdParam));
+  const [loadError, setLoadError] = useState('');
 
-  // Dados dinâmicos baseados na ID da inspeção
+  // Dados dinâmicos baseados na usina/inspeção atualmente selecionada
   const [reportData, setReportData] = useState<{
     unitName: string;
     healthScore: number;
     anomalies: Anomaly[];
     metadata: Record<string, string>;
   }>({
-    unitName: 'Snapshot Geral',
-    healthScore: 98.4,
-    anomalies: defaultAnomalies,
+    unitName: '',
+    healthScore: 0,
+    anomalies: [],
     metadata: {}
   });
 
+  // 1. Resolve o projectId: vem direto por ?plantId=, ou é descoberto a
+  // partir da inspeção quando a tela é aberta por ?id= (link do Histórico).
   useEffect(() => {
-    if (inspectionId) {
-      // Tenta buscar no storage local ou nos registros conhecidos
-      const allInspec = getStoredInspections();
-      const match = allInspec.find(i => i.id === inspectionId);
+    if (plantIdParam) {
+      setProjectId(plantIdParam);
+      return;
+    }
+    if (!inspectionId) return;
 
-      if (match) {
-        // Simulação de anomalias específicas
-        let specAnomalies = [...defaultAnomalies];
-        if (inspectionId === 'H-002') {
-          specAnomalies = Array(8).fill(null).map((_, idx) => ({
-            ...defaultAnomalies[0],
-            id: `VAL-B${idx}`,
-            severity: idx < 3 ? 'Crítico' : 'Médio'
-          }));
-        } else if (inspectionId === 'H-004') {
-          specAnomalies = [defaultAnomalies[1]];
-        }
+    apiClient<BackendInspection>(`/inspections/${inspectionId}`)
+      .then(inspection => setProjectId(inspection.projectId || inspection.unitId || null))
+      .catch(error => {
+        console.error('Erro ao buscar a inspeção:', error);
+        setLoadError('Não foi possível carregar a inspeção informada.');
+        setLoading(false);
+      });
+  }, [inspectionId, plantIdParam]);
 
-        // Mapeamento de variáveis dinâmicas para o Editor
+  // 2. Com o projectId em mãos, busca em paralelo o pacote de relatório
+  // (projeto + anomalias já validadas, Regra 10) e a inspeção que vai
+  // fornecer os dados técnicos de voo (data, inspetor, condições).
+  useEffect(() => {
+    if (!projectId) return;
+    setLoading(true);
+    setLoadError('');
+
+    Promise.all([
+      reportService.getReportPackage(projectId),
+      inspectionId
+        ? apiClient<BackendInspection>(`/inspections/${inspectionId}`)
+        : apiClient<BackendInspection[]>('/inspections').then(list => {
+            const projectInspections = list.filter(i => (i.projectId || i.unitId) === projectId);
+            // A inspeção mais recente é a que representa o trabalho atual da usina.
+            return projectInspections.sort((a, b) =>
+              (b.timestamps?.processedAt || b.timestamps?.createdAt || '').localeCompare(
+                a.timestamps?.processedAt || a.timestamps?.createdAt || ''
+              )
+            )[0] || null;
+          }),
+    ])
+      .then(([reportPackage, inspection]) => {
+        const totalCapacity = (reportPackage.project.subUnits || [])
+          .reduce((sum, sub) => sum + (parseFloat(sub.capacity) || 0), 0);
+
         const dynamicMetadata: Record<string, string> = {
-          '{{Nome_Usina}}': match.unitName,
-          '{{Data_Inspecao}}': match.date,
-          '{{Tecnico_Responsavel}}': match.inspector,
-          '{{Cliente}}': 'Solar Vision Asset Management',
-          '{{Capacidade_MWp}}': '5.2 MWp',
-          '{{Total_Anomalias}}': String(specAnomalies.length),
+          '{{Nome_Usina}}': reportPackage.project.name,
+          '{{Tipo_Ativo}}': reportPackage.project.assetType,
+          '{{Capacidade_MWp}}': totalCapacity > 0 ? `${totalCapacity} MWp` : 'Não informado',
+          '{{Cliente}}': reportPackage.project.financials?.clientName || 'Não informado',
+          '{{Data_Proposta}}': reportPackage.project.financials?.proposalDate || 'Não informado',
+          '{{Valor_Proposta}}': reportPackage.project.financials?.proposalValue || 'Não informado',
+          '{{Total_Anomalias}}': String(reportPackage.summary.totalAnomalies),
         };
 
-        if (match.technicalData) {
+        if (inspection) {
           Object.assign(dynamicMetadata, {
-            '{{Irradiancia}}': String(match.technicalData.envIrradiance || '950'),
-            '{{Temp_Amb}}': String(match.technicalData.envTemp),
-            '{{Vento}}': String(match.technicalData.envWind),
-            '{{Cobertura_Nuvens}}': match.technicalData.envClouds,
-            '{{Camera_Model}}': match.technicalData.cameraModel,
-            '{{Camera_Res}}': match.technicalData.cameraResolution,
-            '{{Drone_Model}}': match.technicalData.droneModel,
-            '{{Data_Calibracao}}': match.technicalData.calibrationValidUntil,
+            '{{Data_Inspecao}}': inspection.timestamps?.processedAt || inspection.timestamps?.createdAt || 'Não informado',
+            '{{Tecnico_Responsavel}}': inspection.inspector || 'Não informado',
+            '{{Irradiancia}}': inspection.technicalData?.envIrradiance || 'Não informado',
+            '{{Temp_Amb}}': inspection.technicalData?.envTemp || 'Não informado',
+            '{{Vento}}': inspection.technicalData?.envWind || 'Não informado',
+            '{{Cobertura_Nuvens}}': inspection.technicalData?.envClouds || 'Não informado',
+            '{{Camera_Model}}': inspection.technicalData?.cameraModel || 'Não informado',
+            '{{Camera_Res}}': inspection.technicalData?.cameraResolution || 'Não informado',
+            '{{Drone_Model}}': inspection.technicalData?.droneModel || 'Não informado',
+            '{{Data_Calibracao}}': inspection.technicalData?.calibrationValidUntil || 'Não informado',
           });
         }
 
         setReportData({
-          unitName: match.unitName,
-          healthScore: match.healthScore || 98.4,
-          anomalies: specAnomalies,
-          metadata: dynamicMetadata
+          unitName: reportPackage.project.name,
+          healthScore: inspection?.healthScore ?? 0,
+          anomalies: reportPackage.anomalies.map(mapAnomalyToFrontend),
+          metadata: dynamicMetadata,
         });
+      })
+      .catch(error => {
+        console.error('Erro ao carregar dados do relatório:', error);
+        setLoadError('Não foi possível carregar os dados do relatório para esta usina.');
+      })
+      .finally(() => setLoading(false));
+  }, [projectId, inspectionId]);
+
+  const handleGenerateReport = async () => {
+    if (projectId) {
+      try {
+        await reportService.markReportGenerated(projectId);
+      } catch (error) {
+        console.error('Erro ao marcar relatório como gerado no projeto:', error);
       }
     }
-  }, [inspectionId]);
+    handlePrint();
+  };
 
   const selectedTemplate = mockTemplates.find(t => t.id === selectedTemplateId) || mockTemplates[0];
   const reportAnomalies = reportData.anomalies;
+  const noContextSelected = !inspectionId && !plantIdParam;
 
   const handlePrint = useReactToPrint({
     contentRef: componentRef,
     documentTitle: `Relatorio_SolarVision_${new Date().toISOString().split('T')[0]}`,
+    suppressErrors: true,
     onBeforePrint: () => {
       return new Promise((resolve) => {
         // O seu código de verificação de imagens permanece igual
@@ -171,7 +185,9 @@ function ReportsContent() {
               <FileBarChart className="mr-3 text-indigo-600" size={32} />
               Painel de Relatórios
             </h1>
-            <p className="text-slate-500 font-medium italic">Síntese executiva de diagnósticos validados para o investidor.</p>
+            <p className="text-slate-500 font-medium italic">
+              {reportData.unitName || 'Síntese executiva de diagnósticos validados para o investidor.'}
+            </p>
           </div>
 
           <div className="flex items-center space-x-2 bg-green-50 px-4 py-2 rounded-2xl border border-green-100">
@@ -179,6 +195,24 @@ function ReportsContent() {
             <span className="text-[10px] font-black text-green-700 uppercase tracking-widest">Snapshot Certificado</span>
           </div>
         </div>
+
+        {noContextSelected && (
+          <div className="bg-amber-50 border border-amber-100 text-amber-700 text-sm font-bold px-4 py-3 rounded-xl">
+            Nenhuma usina selecionada. Acesse pelo Diagnóstico Técnico ou pelo Histórico de Inspeções para gerar o relatório da usina atual.
+          </div>
+        )}
+
+        {loadError && (
+          <div className="bg-red-50 border border-red-100 text-red-700 text-sm font-bold px-4 py-3 rounded-xl">
+            {loadError}
+          </div>
+        )}
+
+        {loading && (
+          <div className="text-slate-400 font-bold text-sm animate-pulse px-1">
+            Carregando dados do relatório...
+          </div>
+        )}
 
         {/* SELETOR DE TEMPLATE / PREVIEW ACTION */}
         <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-6">
@@ -226,7 +260,7 @@ function ReportsContent() {
 
           {/* COLUNA LATERAL DE AÇÕES */}
           <div className="xl:col-span-4 space-y-8">
-            <ExportAction onExportClick={() => handlePrint()} />
+            <ExportAction onExportClick={handleGenerateReport} />
 
             <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm space-y-4">
               <h3 className="text-xs font-black text-slate-800 uppercase tracking-widest flex items-center">
@@ -297,7 +331,7 @@ function ReportsContent() {
                 Fichar
               </button>
               <button
-                onClick={() => { setIsPreviewOpen(false); handlePrint(); }}
+                onClick={() => { setIsPreviewOpen(false); handleGenerateReport(); }}
                 className="px-8 py-2 bg-indigo-600 text-white font-black rounded-xl uppercase text-xs tracking-widest hover:bg-indigo-700 shadow-lg shadow-indigo-500/30 transition-all active:scale-95"
               >
                 Confirmar e Gerar PDF

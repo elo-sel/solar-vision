@@ -9,29 +9,32 @@ const MOCK_PLANTS: SolarPlant[] = [
   { id: 'p2', name: 'Complexo Pirapora', type: 'COMPLEXO', capacityKWp: 15.0, location: '', status: ProjectStatus.FASE_RELATORIO, createdAt: '', updatedAt: '' }
 ];
 
+/**
+ * Carrega usuários e logs do storage local. Na primeira vez (storage vazio) cria o
+ * administrador padrão (mock). Usado como inicializador do useState: roda uma única
+ * vez na montagem — a aba só é renderizada no navegador, após o clique do usuário.
+ */
+const loadInitialSecurityData = (): { users: SolarUser[]; logs: AuditLogEntry[] } => {
+  const loadedUsers = getStoredUsers();
+  if (loadedUsers.length > 0) {
+    return { users: loadedUsers, logs: getAuditLogs() };
+  }
+
+  const mockAdmin: SolarUser = { id: 'usr-1', name: 'Administrador SV', email: 'admin@solarvision.com', role: 'ADMIN', status: 'ACTIVE', companyName: 'Solar Vision', plantAccess: [], createdAt: new Date().toISOString() };
+  saveUser(mockAdmin);
+  saveAuditLog({ id: 'lg-1', timestamp: new Date().toISOString(), action: 'SYSTEM_INIT', description: 'Sistema inicializado com políticas de segurança padrão.', userId: 'system', userName: 'System', severity: 'INFO' });
+  return { users: [mockAdmin], logs: getAuditLogs() };
+};
+
 export default function SecurityTab() {
-  const [users, setUsers] = useState<SolarUser[]>([]);
-  const [logs, setLogs] = useState<AuditLogEntry[]>([]);
+  const [initialData] = useState(loadInitialSecurityData);
+  const [users, setUsers] = useState<SolarUser[]>(initialData.users);
+  const [logs, setLogs] = useState<AuditLogEntry[]>(initialData.logs);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [newUser, setNewUser] = useState<Partial<SolarUser>>({
     name: '', email: '', role: 'CLIENT', companyName: '', plantAccess: []
   });
-
-  useEffect(() => {
-    const loadedUsers = getStoredUsers();
-    if (loadedUsers.length === 0) {
-      // Setup initial mocks
-      const mockAdmin: SolarUser = { id: 'usr-1', name: 'Administrador SV', email: 'admin@solarvision.com', role: 'ADMIN', status: 'ACTIVE', companyName: 'Solar Vision', plantAccess: [], createdAt: new Date().toISOString() };
-      saveUser(mockAdmin);
-      saveAuditLog({ id: 'lg-1', timestamp: new Date().toISOString(), action: 'SYSTEM_INIT', description: 'Sistema inicializado com políticas de segurança padrão.', userId: 'system', userName: 'System', severity: 'INFO' });
-      setUsers([mockAdmin]);
-      setLogs(getAuditLogs());
-    } else {
-      setUsers(loadedUsers);
-      setLogs(getAuditLogs());
-    }
-  }, []);
 
   const handleCreateUser = (e: React.FormEvent) => {
     e.preventDefault();

@@ -4,8 +4,10 @@ import React from 'react';
 import { Anomaly } from '@/types/anomalies';
 import { useUI } from '@/hooks/useUI';
 import SeverityBadge from './SeverityBadge';
+import AIConfidenceBadge from './AIConfidenceBadge';
 import { Filter } from 'lucide-react';
 import { useRouter } from 'next/navigation';
+import { anomalyDisplayCode } from '@/utils/formatters';
 
 interface AnomalyTableProps {
   anomalies: Anomaly[];
@@ -19,7 +21,10 @@ const AnomalyTable: React.FC<AnomalyTableProps> = ({ anomalies, selectedId }) =>
   const isOperator = viewMode === 'operator';
 
   const handleRowClick = (anomaly: Anomaly) => {
-    router.push(`/dashboard/diagnostico/${anomaly.id}`);
+    // inspectionId vai na query string — anomalies é subcoleção de inspections no back,
+    // a tela de detalhe precisa dos dois IDs pra buscar o dado real.
+    const qs = anomaly.inspectionId ? `?inspectionId=${anomaly.inspectionId}` : '';
+    router.push(`/dashboard/diagnostico/${anomaly.id}${qs}`);
   };
 
   return (
@@ -63,7 +68,7 @@ const AnomalyTable: React.FC<AnomalyTableProps> = ({ anomalies, selectedId }) =>
                     : 'hover:bg-slate-50 border-l-4 border-l-transparent'}
                 `}
               >
-                <td className="p-4 font-bold text-slate-700">{anomaly.id}</td>
+                <td className="p-4 font-bold text-slate-700" title={anomaly.id}>{anomalyDisplayCode(anomaly)}</td>
                 
                 {isOperator && (
                   <td className="p-4 text-slate-500 font-mono text-[10px]">
@@ -78,13 +83,14 @@ const AnomalyTable: React.FC<AnomalyTableProps> = ({ anomalies, selectedId }) =>
                 </td>
 
                 <td className="p-4">
-                  <div className="flex flex-col">
+                  <div className="flex flex-col gap-1">
                     <span className="text-slate-700 text-xs font-semibold">{anomaly.type}</span>
                     {anomaly.type === 'Sombreamento' && anomaly.affectedArea && (
                       <span className="text-[10px] text-slate-400 mt-0.5">
                         {anomaly.affectedArea}% área afetada
                       </span>
                     )}
+                    <AIConfidenceBadge status={anomaly.status} confidence={anomaly.confidence} />
                   </div>
                 </td>
 

@@ -4,6 +4,7 @@ import React from 'react';
 import { Anomaly } from '@/types/anomalies';
 import SeverityBadge from '@/components/diagnostics/SeverityBadge';
 import { FileText, MapPin, Calendar } from 'lucide-react';
+import { anomalyDisplayCode } from '@/utils/formatters';
 
 interface ValidatedAnomaliesTableProps {
   anomalies: Anomaly[];
@@ -43,7 +44,7 @@ const ValidatedAnomaliesTable: React.FC<ValidatedAnomaliesTableProps> = ({ anoma
                 <tr key={anomaly.id} className="hover:bg-slate-50/50 transition-colors">
                   <td className="px-6 py-4">
                     <span className="text-xs font-black text-slate-800 font-mono tracking-tighter">
-                      {anomaly.id}
+                      {anomalyDisplayCode(anomaly)}
                     </span>
                   </td>
                   <td className="px-6 py-4">
@@ -57,7 +58,7 @@ const ValidatedAnomaliesTable: React.FC<ValidatedAnomaliesTableProps> = ({ anoma
                   <td className="px-6 py-4">
                     <div className="flex items-center text-xs text-slate-500 font-medium italic">
                       <MapPin size={10} className="mr-1 text-slate-300" />
-                      {anomaly.location.route} • {anomaly.location.string}
+                      {anomaly.location ? `${anomaly.location.route} • ${anomaly.location.string}` : 'Não informado'}
                     </div>
                   </td>
                   <td className="px-6 py-4">
