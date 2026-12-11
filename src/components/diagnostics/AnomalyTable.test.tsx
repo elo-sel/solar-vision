@@ -3,6 +3,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import AnomalyTable from './AnomalyTable';
 import { Anomaly } from '@/types/anomalies';
+import { useUI } from '@/hooks/useUI';
 
 // Mock do hook useUI
 jest.mock('@/hooks/useUI', () => ({
@@ -65,7 +66,7 @@ const mockAnomalies: Anomaly[] = [
 ];
 
 describe('AnomalyTable Component', () => {
-  const useUIMock = require('@/hooks/useUI').useUI;
+  const useUIMock = useUI as jest.Mock;
 
   beforeEach(() => {
     useUIMock.mockReturnValue({ viewMode: 'operator' });
@@ -74,17 +75,18 @@ describe('AnomalyTable Component', () => {
 
   it('deve renderizar a lista de anomalias corretamente, incluindo sombreamento', () => {
     render(<AnomalyTable anomalies={mockAnomalies} />);
-    expect(screen.getByText('PT-01')).toBeInTheDocument();
-    expect(screen.getByText('PT-05')).toBeInTheDocument();
-    expect(screen.getByText('PT-09')).toBeInTheDocument();
+    // O ID exibido é truncado para 4 caracteres — o ID completo fica no atributo title
+    expect(screen.getByTitle('PT-01')).toBeInTheDocument();
+    expect(screen.getByTitle('PT-05')).toBeInTheDocument();
+    expect(screen.getByTitle('PT-09')).toBeInTheDocument();
     expect(screen.getByText('Sombreamento')).toBeInTheDocument();
   });
 
   it('deve redirecionar para a página de detalhes ao clicar em uma linha', () => {
     render(<AnomalyTable anomalies={[mockAnomalies[0]]} />);
-    const row = screen.getByText('PT-01').closest('tr');
+    const row = screen.getByTitle('PT-01').closest('tr');
     if (row) fireEvent.click(row);
-    
+
     expect(mockPush).toHaveBeenCalledWith('/dashboard/diagnostico/PT-01');
   });
 

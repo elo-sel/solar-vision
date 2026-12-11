@@ -54,13 +54,30 @@ describe('DiagnosticToolbar Component', () => {
     expect(mockOnFilterChange).toHaveBeenCalledWith('status', 'Resolvido');
   });
 
-  it('deve chamar onClear ao clicar no botão de limpar filtros', () => {
+  it('NÃO deve exibir o botão de limpar quando não há busca nem filtros ativos', () => {
     render(<DiagnosticToolbar {...defaultProps} />);
-    
+
+    expect(screen.queryByText(/limpar/i)).not.toBeInTheDocument();
+  });
+
+  it('deve chamar onClear ao clicar no botão de limpar filtros (visível só com filtro ativo)', () => {
+    render(
+      <DiagnosticToolbar
+        {...defaultProps}
+        activeFilters={{ severity: ['Crítico'] as Severity[], status: [] as AnomalyStatus[] }}
+      />
+    );
+
     const clearBtn = screen.getByText(/limpar/i);
     fireEvent.click(clearBtn);
-    
+
     expect(mockOnClear).toHaveBeenCalled();
+  });
+
+  it('deve exibir o botão de limpar quando há apenas texto de busca', () => {
+    render(<DiagnosticToolbar {...defaultProps} searchQuery="PT-01" />);
+
+    expect(screen.getByText(/limpar/i)).toBeInTheDocument();
   });
 
   it('deve exibir os filtros ativos visualmente (estado de selecionado)', () => {
@@ -75,7 +92,9 @@ describe('DiagnosticToolbar Component', () => {
     render(<DiagnosticToolbar {...propsWithFilters} />);
     
     const criticalBtn = screen.getByText('Crítico');
-    // Verificamos se possui uma classe de destaque (ex: bg-indigo-600)
-    expect(criticalBtn.parentElement).toHaveClass('bg-indigo-600');
+    // A classe de destaque fica no próprio botão (o pai é só o agrupador dos toggles)
+    expect(criticalBtn).toHaveClass('bg-indigo-600');
+    // Severidades não selecionadas não recebem o destaque
+    expect(screen.getByText('Médio')).not.toHaveClass('bg-indigo-600');
   });
 });

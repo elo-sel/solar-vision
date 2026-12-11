@@ -31,14 +31,21 @@ export interface AssetLocation {
  * Interface principal representando uma anomalia detectada (Regra 1, 4, 5, 8 e 9)
  */
 export interface Anomaly {
-  id: string;             // Identificador (ex: PT-01)
+  id: string;             // ID interno do Firestore — usar `code` para exibição
+  code?: string;          // Identificador curto e sequencial (ex: PT-01) — ausente em dados mock legados
+  projectId?: string;     // Usina/projeto ao qual a anomalia pertence — ausente em dados mock legados
+  inspectionId?: string;  // Inspeção que gerou a anomalia (anomalies é subcoleção de inspections no back) — ausente em dados mock legados
+  detectionSource?: 'roboflow' | 'custom-model' | 'ambos'; // Origem da detecção (Fase 2 — docs/ai_model_strategy.md)
+  confidence?: number;    // 0 a 1 — certeza da IA na detecção (Regra 11/12) — ausente em dados mock legados
   type: string;           // Categoria (ex: Módulo Trincado, Ponto Quente, Sujeira, Sombreamento)
   deltaT: number;         // Diferença de temperatura em °C (Regra 4)
   severity: Severity;     // Nível de severidade (Regra 2 e 4)
   status: AnomalyStatus;  // Estado atual do reparo
 
-  // Localização Hierárquica (Regra 9)
-  location: AssetLocation;
+  // Localização Hierárquica (Regra 9) — ainda não preenchida pelo pipeline de
+  // IA atual (é mapeamento manual do ativo), por isso ausente em boa parte
+  // dos dados reais.
+  location?: AssetLocation;
   
   // Localização Geográfica (Oculta para 'client' - Regra 3)
   coordinates?: {

@@ -1,147 +1,21 @@
 'use client';
 
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { useSearchParams, useRouter, usePathname } from 'next/navigation';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import AnomalyTable from '@/components/diagnostics/AnomalyTable';
 import DiagnosticToolbar from '@/components/diagnostics/DiagnosticToolbar';
+import AnomalyVisualizer from '@/components/diagnostics/AnomalyVisualizer';
+import PlantMosaicView from '@/components/diagnostics/PlantMosaicView';
 import { Anomaly, Severity, AnomalyStatus } from '@/types/anomalies';
+import { SolarPlant } from '@/types/plants';
 import { useUI } from '@/hooks/useUI';
-import { FileText, Copy, BarChart3 } from 'lucide-react';
+import { FileText, Copy, BarChart3, CheckCircle2, XCircle, Loader2, ChevronDown, ScanEye, LayoutGrid } from 'lucide-react';
 
-const mockAnomalies: Anomaly[] = [
-  {
-    id: 'PT-01',
-    type: 'Módulo Trincado',
-    deltaT: 45.2,
-    severity: 'Crítico',
-    status: 'Pendente',
-    location: { route: 'RT-01', string: 'ST-01', position: 'superior' },
-    irUrl: '/imagem.example.jpeg',
-    rgbUrl: '/imagem.example.jpeg',
-    boundingBox: { x: 0.4, y: 0.35, width: 0.15, height: 0.2 },
-    createdAt: '2024-01-01',
-    updatedAt: '2024-01-01',
-  },
-  {
-    id: 'PT-02',
-    type: 'Ponto Quente',
-    deltaT: 28.5,
-    severity: 'Médio',
-    status: 'Em Análise',
-    location: { route: 'RT-01', string: 'ST-02', position: 'inferior' },
-    irUrl: '/imagem.example.jpeg',
-    rgbUrl: '/imagem.example.jpeg',
-    boundingBox: { x: 0.5, y: 0.5, width: 0.1, height: 0.1 },
-    createdAt: '2024-01-02',
-    updatedAt: '2024-01-02',
-  },
-  {
-    id: 'PT-03',
-    type: 'Sujeira',
-    deltaT: 5.1,
-    severity: 'Baixo',
-    status: 'Resolvido',
-    location: { route: 'RT-02', string: 'ST-04', position: 'superior' },
-    irUrl: '/imagem.example.jpeg',
-    rgbUrl: '/imagem.example.jpeg',
-    boundingBox: { x: 0.2, y: 0.2, width: 0.1, height: 0.1 },
-    createdAt: '2024-01-03',
-    updatedAt: '2024-01-03',
-  },
-  {
-    id: 'PT-04',
-    type: 'Sombreamento',
-    deltaT: 3.2,
-    severity: 'Baixo',
-    status: 'Falso Positivo',
-    location: { route: 'RT-03', string: 'ST-01', position: 'superior' },
-    affectedArea: 15.0,
-    irUrl: '/imagem.example.jpeg',
-    rgbUrl: '/imagem.example.jpeg',
-    boundingBox: { x: 0.1, y: 0.1, width: 0.1, height: 0.1 },
-    createdAt: '2024-01-04',
-    updatedAt: '2024-01-04',
-  },
-  {
-    id: 'PT-05',
-    type: 'Diodo Bypass Aberto',
-    deltaT: 55.4,
-    severity: 'Crítico',
-    status: 'Em Análise',
-    location: { route: 'RT-01', string: 'ST-05', position: 'superior' },
-    irUrl: '/imagem.example.jpeg',
-    rgbUrl: '/imagem.example.jpeg',
-    boundingBox: { x: 0.3, y: 0.3, width: 0.1, height: 0.1 },
-    createdAt: '2024-01-05',
-    updatedAt: '2024-01-05',
-  },
-  {
-    id: 'PT-06',
-    type: 'PID Incipiente',
-    deltaT: 12.8,
-    severity: 'Médio',
-    status: 'Pendente',
-    location: { route: 'RT-02', string: 'ST-01', position: 'inferior' },
-    irUrl: '/imagem.example.jpeg',
-    rgbUrl: '/imagem.example.jpeg',
-    boundingBox: { x: 0.6, y: 0.6, width: 0.1, height: 0.1 },
-    createdAt: '2024-01-06',
-    updatedAt: '2024-01-06',
-  },
-  {
-    id: 'PT-07',
-    type: 'String Inativa',
-    deltaT: 62.1,
-    severity: 'Crítico',
-    status: 'Resolvido',
-    location: { route: 'RT-04', string: 'ST-02', position: 'superior' },
-    irUrl: '/imagem.example.jpeg',
-    rgbUrl: '/imagem.example.jpeg',
-    boundingBox: { x: 0.7, y: 0.7, width: 0.1, height: 0.1 },
-    createdAt: '2024-01-07',
-    updatedAt: '2024-01-07',
-  },
-  {
-    id: 'PT-08',
-    type: 'Módulo em Curto',
-    deltaT: 48.9,
-    severity: 'Crítico',
-    status: 'Falso Positivo',
-    location: { route: 'RT-01', string: 'ST-08', position: 'inferior' },
-    irUrl: '/imagem.example.jpeg',
-    rgbUrl: '/imagem.example.jpeg',
-    boundingBox: { x: 0.8, y: 0.8, width: 0.1, height: 0.1 },
-    createdAt: '2024-01-08',
-    updatedAt: '2024-01-08',
-  },
-  {
-    id: 'PT-09',
-    type: 'Sujeira Pesada',
-    deltaT: 7.4,
-    severity: 'Baixo',
-    status: 'Em Análise',
-    location: { route: 'RT-05', string: 'ST-01', position: 'superior' },
-    irUrl: '/imagem.example.jpeg',
-    rgbUrl: '/imagem.example.jpeg',
-    boundingBox: { x: 0.9, y: 0.1, width: 0.1, height: 0.1 },
-    createdAt: '2024-01-09',
-    updatedAt: '2024-01-09',
-  },
-  {
-    id: 'PT-10',
-    type: 'Ponto Quente Múltiplo',
-    deltaT: 32.6,
-    severity: 'Médio',
-    status: 'Resolvido',
-    location: { route: 'RT-02', string: 'ST-09', position: 'superior' },
-    irUrl: '/imagem.example.jpeg',
-    rgbUrl: '/imagem.example.jpeg',
-    boundingBox: { x: 0.1, y: 0.9, width: 0.1, height: 0.1 },
-    createdAt: '2024-01-10',
-    updatedAt: '2024-01-10',
-  }
-];
+// Dados reais serão carregados do Back-end via useEffect
+
+import { anomalyService } from '@/services/anomalyService';
+import { projectService } from '@/services/projectService';
 
 function DiagnosticoContent() {
   const router = useRouter();
@@ -150,13 +24,52 @@ function DiagnosticoContent() {
   const { viewMode } = useUI();
 
   // Parâmetros da URL
+  const plantId = searchParams.get('plantId');
   const query = searchParams.get('q') || '';
   const severityFilter = searchParams.getAll('severity') as Severity[];
   const statusFilter = searchParams.get('status') ? [searchParams.get('status') as AnomalyStatus] : [];
 
-  // Filtra a lista baseada nos parâmetros da URL (A Lógica de Ouro - Ciclo 8)
+  const [anomalies, setAnomalies] = useState<Anomaly[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  // Seletor de usina — necessário porque o menu lateral não sabe qual projeto
+  // o operador quer inspecionar (não vem plantId por padrão na URL).
+  const [projects, setProjects] = useState<SolarPlant[]>([]);
+
+  useEffect(() => {
+    projectService.listProjects()
+      .then(setProjects)
+      .catch(error => console.error('Erro ao carregar usinas:', error));
+  }, []);
+
+  const handleSelectPlant = (id: string) => {
+    router.push(`${pathname}?${createQueryString('plantId', id)}`);
+  };
+
+  // Carregar anomalias reais do back-end
+  useEffect(() => {
+    const fetchAnomalies = async () => {
+      if (!plantId) {
+        setAnomalies([]);
+        setLoading(false);
+        return;
+      }
+      setLoading(true);
+      try {
+        const data = await anomalyService.getAnomaliesByProject(plantId);
+        setAnomalies(data);
+      } catch (error) {
+        console.error('Erro ao carregar anomalias:', error);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchAnomalies();
+  }, [plantId]);
+
+  // Filtra a lista baseada nos parâmetros da URL
   const filteredAnomalies = useMemo(() => {
-    return mockAnomalies.filter(anomaly => {
+    return anomalies.filter(anomaly => {
       const matchesQuery = query === '' || 
         anomaly.id.toLowerCase().includes(query.toLowerCase()) ||
         anomaly.type.toLowerCase().includes(query.toLowerCase());
@@ -169,17 +82,46 @@ function DiagnosticoContent() {
 
       return matchesQuery && matchesSeverity && matchesStatus;
     });
-  }, [query, severityFilter, statusFilter]);
+  }, [anomalies, query, severityFilter, statusFilter]);
 
-  // Gerenciamento de Seleção (Sincronizado com a lista filtrada)
-  const [selectedAnomaly, setSelectedAnomaly] = useState<Anomaly>(mockAnomalies[0]);
-  
-  // Se a anomalia selecionada for filtrada, seleciona a primeira disponível na lista filtrada
-  React.useEffect(() => {
-    if (filteredAnomalies.length > 0 && !filteredAnomalies.some(a => a.id === selectedAnomaly.id)) {
-      setSelectedAnomaly(filteredAnomalies[0]);
+  // Gerenciamento de Seleção
+  const [selectedAnomaly, setSelectedAnomaly] = useState<Anomaly | null>(null);
+  const [validatingStatus, setValidatingStatus] = useState<AnomalyStatus | null>(null);
+  const [viewTab, setViewTab] = useState<'detalhe' | 'mosaico'>('detalhe');
+
+  // Ao escolher uma imagem na Visão Geral, volta para o Detalhe já com a anomalia selecionada.
+  const handleSelectFromMosaic = (anomaly: Anomaly) => {
+    setSelectedAnomaly(anomaly);
+    setViewTab('detalhe');
+  };
+
+  // Valida (ou marca como Falso Positivo) a anomalia selecionada — Regra 10:
+  // só anomalias com status diferente de 'Pendente' entram no relatório executivo.
+  const handleValidate = async (status: AnomalyStatus) => {
+    if (!selectedAnomaly?.inspectionId) return;
+
+    setValidatingStatus(status);
+    try {
+      const updated = await anomalyService.updateStatus(selectedAnomaly.inspectionId, selectedAnomaly.id, status);
+      setAnomalies(prev => prev.map(a => a.id === updated.id ? updated : a));
+      setSelectedAnomaly(updated);
+    } catch (error) {
+      console.error('Erro ao validar anomalia:', error);
+    } finally {
+      setValidatingStatus(null);
     }
-  }, [filteredAnomalies, selectedAnomaly.id]);
+  };
+
+  // Sincroniza a seleção inicial e filtragem
+  useEffect(() => {
+    if (filteredAnomalies.length > 0) {
+      if (!selectedAnomaly || !filteredAnomalies.some(a => a.id === selectedAnomaly.id)) {
+        setSelectedAnomaly(filteredAnomalies[0]);
+      }
+    } else {
+      setSelectedAnomaly(null);
+    }
+  }, [filteredAnomalies, selectedAnomaly]);
 
   // Handlers para os filtros (Atualização da URL)
   const createQueryString = useCallback(
@@ -237,8 +179,8 @@ function DiagnosticoContent() {
           </h1>
           {viewMode === 'operator' && (
             <p className="text-sm text-slate-500 mt-1">
-              <span className="font-bold text-slate-800">{mockAnomalies.length}</span> anomalias processadas pela IA. 
-              {filteredAnomalies.length < mockAnomalies.length && (
+              <span className="font-bold text-slate-800">{anomalies.length}</span> anomalias processadas pela IA. 
+              {filteredAnomalies.length < anomalies.length && (
                 <span className="ml-1 text-indigo-600 font-bold italic">({filteredAnomalies.length} filtradas)</span>
               )}
             </p>
@@ -246,14 +188,38 @@ function DiagnosticoContent() {
         </div>
         
         <div className="flex space-x-3">
+          <div className="relative">
+            <select
+              value={plantId || ''}
+              onChange={(e) => handleSelectPlant(e.target.value)}
+              className="appearance-none pl-4 pr-9 py-2 bg-white border border-slate-200 rounded-lg text-sm font-bold text-slate-700 shadow-sm outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 transition-all cursor-pointer"
+              aria-label="Selecionar usina"
+            >
+              <option value="" disabled>Selecione uma usina...</option>
+              {projects.map(p => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+            <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+          </div>
           <button className="flex items-center px-4 py-2 bg-white border border-slate-200 text-slate-700 rounded-lg text-sm font-bold shadow-sm hover:bg-slate-50 transition-colors">
             <Copy size={16} className="mr-2" /> Copiar Link
           </button>
-          <button className="flex items-center px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-bold shadow-sm hover:bg-blue-700 transition-colors">
+          <button
+            onClick={() => router.push(`/dashboard/relatorios${plantId ? `?plantId=${plantId}` : ''}`)}
+            disabled={!plantId}
+            className="flex items-center px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-bold shadow-sm hover:bg-blue-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-blue-600"
+          >
             <FileText size={16} className="mr-2" /> Gerar Relatório
           </button>
         </div>
       </div>
+
+      {!plantId && (
+        <div className="bg-amber-50 border border-amber-100 text-amber-700 text-sm font-bold px-4 py-3 rounded-xl mb-4">
+          Selecione uma usina acima para carregar as anomalias processadas pela IA.
+        </div>
+      )}
 
       {/* TOOLBAR DE FILTROS (Ciclo 8) */}
       <DiagnosticToolbar 
@@ -270,25 +236,67 @@ function DiagnosticoContent() {
       {/* Layout Principal: Imagens + Tabela */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 flex-1 min-h-0">
         
-        {/* LADO ESQUERDO: Visualizador Digital Twin */}
-        <div className="lg:col-span-7 flex flex-col overflow-hidden min-h-[450px]">
-           <div className="flex-1 bg-slate-900 rounded-2xl border border-slate-800 overflow-hidden shadow-lg relative group">
-              <div className="absolute top-4 left-4 z-10 px-2 py-0.5 bg-indigo-600 text-white text-[10px] font-black rounded uppercase">
-                Foco: {selectedAnomaly.id}
-              </div>
-              
-              <div className="flex items-center justify-center h-full text-slate-500 text-sm italic">
-                {/* O Visualizador real do Ciclo 5 seria inserido aqui */}
-                <p>Visualizador Sincronizado Digital Twin (Ref. {selectedAnomaly.id})</p>
-              </div>
+        {/* LADO ESQUERDO: Visualizador Digital Twin / Visão Geral da Usina */}
+        <div className="lg:col-span-7 flex flex-col overflow-hidden min-h-[450px] gap-4">
+           <div className="flex gap-2 shrink-0">
+              <button
+                onClick={() => setViewTab('detalhe')}
+                className={`flex items-center px-3 py-1.5 rounded-lg text-[11px] font-black uppercase tracking-widest transition-colors ${viewTab === 'detalhe' ? 'bg-indigo-600 text-white' : 'bg-white text-slate-500 border border-slate-200 hover:bg-slate-50'}`}
+              >
+                <ScanEye size={13} className="mr-1.5" /> Detalhe da Anomalia
+              </button>
+              <button
+                onClick={() => setViewTab('mosaico')}
+                className={`flex items-center px-3 py-1.5 rounded-lg text-[11px] font-black uppercase tracking-widest transition-colors ${viewTab === 'mosaico' ? 'bg-indigo-600 text-white' : 'bg-white text-slate-500 border border-slate-200 hover:bg-slate-50'}`}
+              >
+                <LayoutGrid size={13} className="mr-1.5" /> Visão Geral da Usina
+              </button>
            </div>
+           <div className="flex-1 min-h-0">
+              {viewTab === 'mosaico' && plantId ? (
+                <PlantMosaicView projectId={plantId} anomalies={filteredAnomalies} onSelectAnomaly={handleSelectFromMosaic} />
+              ) : selectedAnomaly ? (
+                <AnomalyVisualizer anomaly={selectedAnomaly} />
+              ) : (
+                <div className="h-full flex items-center justify-center bg-slate-900 rounded-2xl border border-slate-800 text-slate-500 text-sm italic">
+                  <p>Nenhuma anomalia selecionada.</p>
+                </div>
+              )}
+           </div>
+
+           {/* AÇÕES DE VALIDAÇÃO (Operador) — Regra 10: só sai do status 'Pendente' quem for revisado aqui */}
+           {viewMode === 'operator' && viewTab === 'detalhe' && selectedAnomaly && (
+             <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between gap-3">
+               <div className="text-xs font-bold text-slate-500 uppercase tracking-widest">
+                 Status atual: <span className="text-slate-800">{selectedAnomaly.status}</span>
+               </div>
+               <div className="flex gap-2">
+                 <button
+                   onClick={() => handleValidate('Resolvido')}
+                   disabled={!!validatingStatus}
+                   className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-lg text-xs font-black uppercase tracking-widest hover:bg-emerald-700 transition-colors disabled:opacity-50"
+                 >
+                   {validatingStatus === 'Resolvido' ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle2 size={14} />}
+                   Validar
+                 </button>
+                 <button
+                   onClick={() => handleValidate('Falso Positivo')}
+                   disabled={!!validatingStatus}
+                   className="flex items-center gap-2 px-4 py-2 bg-slate-100 text-slate-600 rounded-lg text-xs font-black uppercase tracking-widest hover:bg-slate-200 transition-colors disabled:opacity-50"
+                 >
+                   {validatingStatus === 'Falso Positivo' ? <Loader2 size={14} className="animate-spin" /> : <XCircle size={14} />}
+                   Falso Positivo
+                 </button>
+               </div>
+             </div>
+           )}
         </div>
 
         {/* LADO DIREITO: Tabela de Anomalias */}
         <div className="lg:col-span-5 min-h-0">
           <AnomalyTable 
             anomalies={filteredAnomalies} 
-            selectedId={selectedAnomaly.id}
+            selectedId={selectedAnomaly?.id || ''}
             onSelect={setSelectedAnomaly}
           />
         </div>

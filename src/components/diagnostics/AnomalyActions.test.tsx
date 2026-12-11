@@ -11,6 +11,7 @@ const mockUseUI = useUI as jest.Mock;
 describe('AnomalyActions Component', () => {
   const mockOnStatusChange = jest.fn();
   const mockOnCommentChange = jest.fn();
+  const mockOnSave = jest.fn().mockResolvedValue(undefined);
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -24,6 +25,7 @@ describe('AnomalyActions Component', () => {
         status="Pendente" 
         onStatusChange={mockOnStatusChange}
         onCommentChange={mockOnCommentChange}
+        onSave={mockOnSave}
       />
     );
     
@@ -38,13 +40,32 @@ describe('AnomalyActions Component', () => {
         status="Pendente" 
         onStatusChange={mockOnStatusChange}
         onCommentChange={mockOnCommentChange}
+        onSave={mockOnSave}
       />
     );
     
     expect(screen.getByText(/Ações e Decisão Técnica/i)).toBeInTheDocument();
     expect(screen.getByRole('textbox')).toBeInTheDocument();
     expect(screen.getByText('Resolvido')).toBeInTheDocument();
-    expect(screen.getByText('Falso Positivo')).toBeInTheDocument();
+    // O botão usa o rótulo abreviado "Falso Pos." (grid de 2 colunas); o valor enviado continua 'Falso Positivo'
+    expect(screen.getByText('Falso Pos.')).toBeInTheDocument();
+  });
+
+  it('deve enviar o status completo "Falso Positivo" ao clicar no botão abreviado', () => {
+    mockUseUI.mockReturnValue({ viewMode: 'operator' });
+
+    render(
+      <AnomalyActions
+        status="Pendente"
+        onStatusChange={mockOnStatusChange}
+        onCommentChange={mockOnCommentChange}
+        onSave={mockOnSave}
+      />
+    );
+
+    fireEvent.click(screen.getByText('Falso Pos.'));
+
+    expect(mockOnStatusChange).toHaveBeenCalledWith('Falso Positivo');
   });
 
   it('deve chamar onStatusChange ao clicar em um novo status', () => {
@@ -55,6 +76,7 @@ describe('AnomalyActions Component', () => {
         status="Pendente" 
         onStatusChange={mockOnStatusChange}
         onCommentChange={mockOnCommentChange}
+        onSave={mockOnSave}
       />
     );
     
@@ -72,6 +94,7 @@ describe('AnomalyActions Component', () => {
         status="Pendente" 
         onStatusChange={mockOnStatusChange}
         onCommentChange={mockOnCommentChange}
+        onSave={mockOnSave}
       />
     );
     
