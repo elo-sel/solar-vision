@@ -6,6 +6,7 @@ import Logo from '@/components/brand/Logo';
 import LoginForm from '@/components/auth/LoginForm';
 import { LoginCredentials } from '@/types/auth';
 import { getStoredUsers } from '@/utils/storage';
+import { isDevLogin } from '@/utils/devAuth';
 
 const LoginPage = () => {
   const router = useRouter();
@@ -15,9 +16,16 @@ const LoginPage = () => {
     setErrorLogin(null);
     const users = getStoredUsers();
 
-    // Fallback de administrador padrão em caso de ambiente vazio
-    if (credentials.email === 'admin@solarvision.com') {
+    // Bypass para Desenvolvedor: só em `next dev`, com as credenciais do .env.local
+    // (ver utils/devAuth). Em produção nenhuma conta passa por aqui.
+    if (isDevLogin(credentials.email, credentials.password)) {
       localStorage.setItem('solarvision-viewmode', 'operator');
+      localStorage.setItem('solarvision-user', JSON.stringify({
+        id: 'dev-id',
+        name: 'Developer Account',
+        email: credentials.email,
+        role: 'ADMIN'
+      }));
       router.push('/dashboard');
       return;
     }
@@ -36,7 +44,7 @@ const LoginPage = () => {
 
       router.push('/dashboard');
     } else {
-      setErrorLogin('Usuário não encontrado. Use o e-mail cadastrado ou admin@solarvision.com');
+      setErrorLogin('Usuário não encontrado. Use o e-mail cadastrado.');
     }
   };
 
@@ -101,7 +109,7 @@ const LoginPage = () => {
 
         {/* Footer info limited to login side */}
         <div className="absolute bottom-6 text-[10px] text-slate-400 font-bold uppercase tracking-widest">
-          Solar Vision © 2026 • Powered by Codenu
+          Solar Vision © 2026 • Powered by Elosel
         </div>
       </section>
     </main>
